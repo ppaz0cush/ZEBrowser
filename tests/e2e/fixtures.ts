@@ -95,10 +95,13 @@ export class ZeApp {
    */
   async pressInPage(marker: string, keyCode: string, modifiers: ('control' | 'alt' | 'shift')[] = []): Promise<void> {
     await this.app.evaluate(
-      ({ webContents }, { marker, keyCode, modifiers }) => {
+      async ({ webContents }, { marker, keyCode, modifiers }) => {
         const contents = webContents.getAllWebContents().find((item) => item.getURL().includes(marker))
         if (!contents) throw new Error(`no page with ${marker}`)
+        // Focus moves asynchronously; a key sent before the page has focus can be dropped.
         contents.focus()
+        for (let waited = 0; !contents.isFocused() && waited < 2000; waited += 20) await new Promise((resolve) => setTimeout(resolve, 20))
+        if (!contents.isFocused()) throw new Error(`the page with ${marker} did not get keyboard focus`)
         contents.sendInputEvent({ type: 'keyDown', keyCode, modifiers })
         contents.sendInputEvent({ type: 'keyUp', keyCode, modifiers })
       },
