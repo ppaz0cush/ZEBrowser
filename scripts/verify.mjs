@@ -10,6 +10,7 @@ const steps = [
   ['Unit tests', 'npm run test'],
   ['Integration tests', 'npm run test:integration'],
   ['End-to-end tests (desktop app)', 'npm run test:e2e'],
+  ['UI tests (browser mock mode)', 'npm run test:ui'],
   ...(release ? [['Portable package + smoke test', 'npm run package -- --smoke-test']] : []),
 ]
 

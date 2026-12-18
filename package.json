@@ -29,7 +29,8 @@
     "verify": "node scripts/verify.mjs",
     "verify:release": "node scripts/verify.mjs --release",
     "package": "node scripts/package.mjs",
-    "capture:screens": "playwright test -c playwright.ui.config.ts --grep @capture"
+    "capture:screens": "playwright test -c playwright.ui.config.ts --grep @capture",
+    "capture:desktop": "electron-vite build && playwright test -c playwright.visual.config.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
