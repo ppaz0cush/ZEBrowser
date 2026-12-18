@@ -32,6 +32,7 @@ versions follow the milestones in the GitHub Project. Nothing has been released 
   backup and restore, about (version and data folder).
 - Portable build: `Build-Portable.bat`; portable folder and ZIP with `Start.bat` and `Update.bat`
   (keeps your data and the previous version, rolls back on failure); one running instance per data folder.
+  A build stops instead of deleting personal data if ZE Browser was started inside `release\`.
 - Settings database with automatic, safe upgrades: a copy is saved before upgrading, and data
   written by a newer version is never changed.
 - Automatic, verified copies of the settings (newest five). If the settings file is damaged or
