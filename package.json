@@ -23,7 +23,7 @@
     "test:integration": "vitest run --project integration",
     "test:e2e": "electron-vite build && playwright test -c playwright.e2e.config.ts",
     "test:security": "vitest run --project unit tests/unit/security && electron-vite build && playwright test -c playwright.e2e.config.ts tests/security",
-    "test:performance": "electron-vite build && node scripts/benchmark.mjs",
+    "test:performance": "electron-vite build && node scripts/benchmark.ts",
     "test:ui": "playwright test -c playwright.ui.config.ts",
     "db:generate": "drizzle-kit generate",
     "verify": "node scripts/verify.mjs",
