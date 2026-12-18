@@ -380,9 +380,7 @@ export class ViewEngine implements BrowserEngine {
       this.deps.onChange()
     })
     contents.on('before-input-event', (event, input) => this.onInput(event, input))
-    contents.on('will-navigate', (event) => {
-      if (!isWebUrl(event.url) && !event.url.startsWith('about:')) event.preventDefault()
-    })
+    contents.on('will-navigate', (event) => this.guardNavigation(event, contents, page.accountId))
     contents.on('will-attach-webview', (event) => event.preventDefault())
     contents.on('destroyed', () => {
       this.deps.pageGone(contents.id)
@@ -396,6 +394,17 @@ export class ViewEngine implements BrowserEngine {
     contents.setWindowOpenHandler((details) => this.onWindowOpen(page, details))
     contents.on('did-create-window', (window) => this.adoptPopup(page.accountId, window))
     page.disposeMenu = this.attachContextMenu(contents, (url, background) => this.openTabFromPage(page, url, background))
+  }
+
+  /**
+   * Pages may only navigate to web addresses. Links to other applications (mailto:, tel:, app
+   * links) are handed to Windows after the user confirms; files and scripts are refused.
+   */
+  private guardNavigation(event: Electron.Event<{ url: string }>, contents: WebContents, accountId: AccountId): void {
+    const { url } = event
+    if (isWebUrl(url) || url.startsWith('about:')) return
+    event.preventDefault()
+    if (/^[a-z][a-z0-9+.-]*:/iu.test(url)) this.deps.askExternal(contents, accountId, url)
   }
 
   private onInput(event: Electron.Event, input: Input): void {
@@ -485,9 +494,7 @@ export class ViewEngine implements BrowserEngine {
       this.deps.pageReset(contents.id)
       updateTitle()
     })
-    contents.on('will-navigate', (event) => {
-      if (!isWebUrl(event.url) && !event.url.startsWith('about:')) event.preventDefault()
-    })
+    contents.on('will-navigate', (event) => this.guardNavigation(event, contents, accountId))
     contents.on('will-attach-webview', (event) => event.preventDefault())
     contents.setWindowOpenHandler((details) => {
       if (!isWebUrl(details.url) && details.url !== 'about:blank') {

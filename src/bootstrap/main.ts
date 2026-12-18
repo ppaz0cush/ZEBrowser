@@ -144,7 +144,8 @@ async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void
     onChange: changed,
   })
   const downloads = new DownloadManager({
-    downloadsDir: () => app.getPath('downloads'),
+    // Automated tests save downloads to a disposable folder instead of the user's Downloads.
+    downloadsDir: () => (TEST_MODE && process.env.ZE_DOWNLOADS_DIR ? process.env.ZE_DOWNLOADS_DIR : app.getPath('downloads')),
     newId: () => newId('dl'),
     onChange: changed,
     notify,

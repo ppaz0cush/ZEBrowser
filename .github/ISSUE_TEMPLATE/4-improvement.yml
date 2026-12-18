@@ -1,7 +1,7 @@
 name: Improvement
 description: Make an existing behaviour better.
-labels: ["type:improvement"]
-projects: ["ppaz0cush/2"]
+labels: ['type:improvement']
+projects: ['ppaz0cush/2']
 body:
   - type: textarea
     id: current
