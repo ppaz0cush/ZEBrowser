@@ -31,6 +31,12 @@ $version = (& node --version).TrimStart('v')
 if ([int]($version.Split('.')[0]) -lt 24) { Fail "Node.js $version is too old. Install Node.js 24 or newer from https://nodejs.org." }
 if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { Fail 'npm was not found. Reinstall Node.js from https://nodejs.org.' }
 Write-Host "Node.js $version"
+# Checked first so nobody waits for the tests: the build replaces release\ and must never delete personal data.
+$usedData = Get-ChildItem -LiteralPath (Join-Path $repo 'release') -Directory -ErrorAction SilentlyContinue |
+  Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'data') } | Select-Object -First 1
+if ($usedData) {
+  Fail "$(Join-Path $usedData.FullName 'data') contains personal data: ZE Browser was started from the build folder. Move that folder out of 'release' (for example to D:\Apps), then run Build-Portable.bat again. To update a moved copy, drag the new ZIP onto its Update.bat."
+}
 
 Step 'Installing locked dependencies (npm ci)'
 Run 'npm ci --no-audit --no-fund'
