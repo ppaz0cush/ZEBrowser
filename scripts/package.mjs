@@ -3,13 +3,29 @@
 //   release/ZE-Browser-<version>-portable-win-x64.zip
 // Personal data is never part of the package: the app creates "data/" next to "app/" at first start.
 import { execSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 const NAME = 'ZE Browser'
 const version = JSON.parse(readFileSync('package.json', 'utf8')).version
 const run = (command) => execSync(command, { stdio: 'inherit' })
 
+// The build replaces release/. If ZE Browser was started from there, a folder in it now holds
+// personal data (logins, settings): never delete it.
+const usedData = existsSync('release')
+  ? readdirSync('release', { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => join('release', entry.name, 'data'))
+      .filter((folder) => existsSync(folder))
+  : []
+if (usedData.length > 0) {
+  console.error(
+    `\n${resolve(usedData[0])} contains personal data: ZE Browser was started from the build folder.\n` +
+      'Move that folder out of "release" (for example to D:\\Apps), then build again. To bring a moved copy\n' +
+      'up to date, drag the new ZIP onto its Update.bat. The build never deletes personal data.\n',
+  )
+  process.exit(1)
+}
 for (const folder of ['dist', 'release']) rmSync(folder, { recursive: true, force: true })
 run('npx electron-vite build')
 run('npx electron-builder --win dir --x64 --publish never')

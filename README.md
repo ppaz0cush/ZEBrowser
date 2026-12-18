@@ -125,7 +125,9 @@ Builds are not code-signed, so Windows SmartScreen may warn the first time: choo
 ## Using the portable app
 
 1. Copy the `ZE Browser` folder to any place where you can write files — for example
-   `D:\Apps\ZE Browser`, your Documents folder or a USB drive (not `C:\Program Files`).
+   `D:\Apps\ZE Browser`, your Documents folder or a USB drive (not `C:\Program Files`). Do not use
+   it inside `release\`: the next build replaces that folder (and stops with a message instead if
+   it finds personal data there).
 2. Start it with `Start.bat` (or `app\ZE Browser.exe`).
 3. Add your first account (a name and the website's address) and sign in on the website as usual.
 
