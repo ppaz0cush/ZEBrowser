@@ -192,6 +192,21 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
           '<h1>Unsaved</h1><textarea id="text"></textarea><script>addEventListener("beforeunload",e=>{if(text.value){e.preventDefault()}})</script>',
         ),
       )
+    case '/heavy':
+      // Simulates a busy social page: many DOM nodes, some memory and a live title counter.
+      return send(
+        response,
+        200,
+        page(
+          'Feed',
+          `<h1 id="status">Heavy page</h1><ul id="feed"></ul><script>
+const feed = document.getElementById('feed'); const cache = []
+for (let i = 0; i < 3000; i++) { const li = document.createElement('li'); li.textContent = 'Synthetic post ' + i + ' ' + 'lorem ipsum '.repeat(4); feed.append(li); cache.push(new Array(64).fill(i)) }
+let n = 0; setInterval(() => { n = (n + 1) % 9; document.title = '(' + n + ') Feed' }, 1000)
+document.body.dataset.ready = '1'
+</script>`,
+        ),
+      )
     case '/ads':
       return send(
         response,
