@@ -172,6 +172,7 @@ async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void
     onBlocked: () => workspace?.addBlocked(1),
     // Automated tests use a tiny local filter list instead of downloading the real ones.
     listUrls: TEST_MODE && process.env.ZE_ADBLOCK_LISTS ? process.env.ZE_ADBLOCK_LISTS.split(',') : undefined,
+    redirectResources: !(TEST_MODE && process.env.ZE_ADBLOCK_LISTS),
   })
   sessions.use((ses, accountId) => permissions.configure(ses, accountId))
   sessions.use((ses, accountId) => downloads.configure(ses, accountId))

@@ -19,9 +19,9 @@ export class ZeApp {
     readonly site: TestSite,
   ) {}
 
-  async launch(extraEnv: Record<string, string> = {}): Promise<void> {
+  async launch(extraEnv: Record<string, string> = {}, extraArgs: string[] = []): Promise<void> {
     this.app = await electron.launch({
-      args: [ROOT],
+      args: [...extraArgs, ROOT],
       cwd: ROOT,
       env: {
         ...process.env,
