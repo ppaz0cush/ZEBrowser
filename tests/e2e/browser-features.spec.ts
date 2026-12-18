@@ -105,6 +105,29 @@ test('an allowed permission is remembered per account and website, and can be re
   await expect(ze.ui.getByTestId('settings-page')).toContainText('No remembered permissions')
 })
 
+test('notification pop-ups follow the account setting and the app-wide switch', async ({ ze }) => {
+  await ze.addAccount('Account A', '/notify?acct=A')
+  const page = await ze.page('/notify')
+  await page.locator('#ask').click()
+  await ze.ui.getByTestId('prompt-allow').click()
+  await expect(page.locator('#result')).toHaveText('granted')
+  const permission = () => page.evaluate(() => Notification.permission)
+
+  await ze.ui.keyboard.press('Control+,')
+  await ze.ui.getByTestId('settings-page').getByRole('button', { name: 'Notifications' }).click()
+  const accountSetting = ze.ui.getByRole('combobox', { name: 'Notifications for Account A' })
+  await accountSetting.click()
+  await ze.ui.getByRole('option', { name: 'Badge only, no pop-ups' }).click()
+  // The website loses the permission it was given while pop-ups are off for the account.
+  await expect.poll(permission).toBe('denied')
+
+  await accountSetting.click()
+  await ze.ui.getByRole('option', { name: 'Badge and pop-ups' }).click()
+  await expect.poll(permission).toBe('granted')
+  await ze.ui.getByRole('switch', { name: 'Show notifications from websites' }).click()
+  await expect.poll(permission).toBe('denied')
+})
+
 test('configuration export and import: preview, confirmation, logins of kept accounts preserved', async ({ ze }) => {
   await ze.addAccount('Account A', '/account?acct=A')
   await ze.signIn(await ze.page('acct=A'), 'Alice')
