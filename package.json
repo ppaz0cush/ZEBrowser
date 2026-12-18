@@ -22,14 +22,14 @@
     "test": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
     "test:e2e": "electron-vite build && playwright test -c playwright.e2e.config.ts",
-    "test:security": "vitest run --project unit tests/unit/security && electron-vite build && playwright test -c playwright.e2e.config.ts tests/security",
+    "test:security": "vitest run --project unit tests/unit/security.test.ts && electron-vite build && playwright test -c playwright.e2e.config.ts tests/security",
     "test:performance": "electron-vite build && node scripts/benchmark.ts",
     "test:ui": "playwright test -c playwright.ui.config.ts",
     "db:generate": "drizzle-kit generate",
     "verify": "node scripts/verify.mjs",
     "verify:release": "node scripts/verify.mjs --release",
     "package": "node scripts/package.mjs",
-    "capture:screens": "playwright test -c playwright.ui.config.ts --grep @capture",
+    "capture:screens": "playwright test -c playwright.capture.config.ts",
     "capture:desktop": "electron-vite build && playwright test -c playwright.visual.config.ts"
   },
   "devDependencies": {

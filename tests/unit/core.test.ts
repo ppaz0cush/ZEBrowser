@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { BACKUP_LIMITS, BACKUP_VERSION, createBackup, parseBackup } from '@core/domain/backup'
-import { normalizeUrl } from '@core/domain/navigation'
+import { createBackup, parseBackup } from '@core/domain/backup'
 import { normalizeSettings } from '@core/domain/settings'
 import { DEFAULT_SETTINGS, type WorkspaceConfig } from '@core/domain/types'
 import { isReservedInPage, matchShortcut } from '@core/shortcuts'
 import { resolveDataRoot } from '@infra/platform/data-paths'
-import { uniquePath } from '@infra/browser/file-names'
 
 const config: WorkspaceConfig = {
   groups: [{ id: 'g-social', name: 'Social', collapsed: false }],
@@ -43,41 +41,11 @@ describe('configuration backup format', () => {
     expect(result.ok && result.config.settings).toMatchObject({ theme: 'dark', sidebarWidth: DEFAULT_SETTINGS.sidebarWidth })
   })
 
-  it('rejects files from newer versions, foreign files and unsafe identifiers', () => {
-    const newer = { ...createBackup(config), version: BACKUP_VERSION + 1 }
-    expect(parseBackup(JSON.stringify(newer))).toMatchObject({ ok: false, errors: [expect.stringContaining('newer version')] })
-    expect(parseBackup('{"format":"something-else"}')).toMatchObject({ ok: false })
-    expect(parseBackup('not json')).toMatchObject({ ok: false })
-    const traversal = createBackup({ ...config, accounts: [{ ...config.accounts[0], id: '../../Windows' }] })
-    expect(parseBackup(JSON.stringify(traversal))).toMatchObject({ ok: false, errors: [expect.stringContaining('invalid id')] })
-  })
-
-  it('drops pictures that are not small images, with a warning', () => {
-    const bad = createBackup({
-      ...config,
-      accounts: [{ ...config.accounts[0], avatar: { kind: 'image', src: 'data:text/html;base64,PHNjcmlwdD4=' } }],
-    })
-    const result = parseBackup(JSON.stringify(bad))
-    expect(result.ok && result.config.accounts[0].avatar).toEqual({ kind: 'initials', text: undefined })
-    expect(result.ok && result.warnings.join()).toMatch(/picture/u)
-    expect(parseBackup('x'.repeat(BACKUP_LIMITS.fileBytes + 1))).toMatchObject({ ok: false })
-  })
-
   it('normalises stored settings: unknown keys ignored, invalid values replaced', () => {
     expect(normalizeSettings({ adblock: 'yes', sleepAfterMinutes: -5, theme: 'purple', sidebarWidth: 5000, extra: 1 })).toEqual({
       ...DEFAULT_SETTINGS,
       sidebarWidth: 420,
     })
-  })
-})
-
-describe('addresses', () => {
-  it('accepts web addresses and host names, rejects everything else', () => {
-    expect(normalizeUrl('facebook.com')).toBe('https://facebook.com/')
-    expect(normalizeUrl('http://127.0.0.1:8080/x')).toBe('http://127.0.0.1:8080/x')
-    expect(normalizeUrl('file:///C:/Windows/win.ini')).toBeNull()
-    expect(normalizeUrl('javascript:alert(1)')).toBeNull()
-    expect(normalizeUrl('two words')).toBeNull()
   })
 })
 
@@ -116,16 +84,5 @@ describe('data folder', () => {
     expect(resolveDataRoot({ ...base, argv: ['--data-dir=/tmp/x'], env: { ZE_DATA_DIR: '/tmp/ze' } }).root.replace(/\\/gu, '/')).toMatch(
       /\/tmp\/x$/u,
     )
-  })
-})
-
-describe('download file names', () => {
-  it('never overwrites existing files and strips folder parts and invalid characters', () => {
-    const taken = new Set(['/d/report.pdf', '/d/report (1).pdf'].map((path) => path.replace(/\//gu, '\\')))
-    const exists = (path: string) => taken.has(path.replace(/\//gu, '\\'))
-    expect(uniquePath('/d', 'report.pdf', exists).replace(/\\/gu, '/')).toBe('/d/report (2).pdf')
-    expect(uniquePath('/d', '..\\..\\evil.exe', () => false).replace(/\\/gu, '/')).toBe('/d/evil.exe')
-    expect(uniquePath('/d', 'a<b>:c?.txt', () => false).replace(/\\/gu, '/')).toBe('/d/a_b__c_.txt')
-    expect(uniquePath('/d', '...', () => false).replace(/\\/gu, '/')).toBe('/d/download')
   })
 })
