@@ -10,6 +10,8 @@ export default defineConfig({
   testDir: './tests/ui',
   outputDir: './test-results/ui',
   workers: 2,
+  // Screenshot capture rewrites docs/screenshots; it runs only through `npm run capture:screens`.
+  grepInvert: /@capture/u,
   reporter: [['list']],
   use: { channel: 'msedge', baseURL: `http://127.0.0.1:${PORT}` },
   webServer: {
