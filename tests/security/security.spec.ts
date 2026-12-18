@@ -1,0 +1,139 @@
+import { expect, test } from '../e2e/fixtures'
+
+/**
+ * Security boundaries of the desktop app, verified in the running application: websites are
+ * untrusted and must not reach Node.js, the app's bridge, local files or other accounts.
+ */
+test('every web page runs sandboxed, isolated and without Node.js', async ({ ze }) => {
+  await ze.addAccount('Account A', '/links?acct=A')
+  await ze.page('/links')
+  await ze.ui.getByRole('button', { name: 'New tab' }).click()
+  await expect(ze.tabs()).toHaveCount(2)
+
+  const preferences = await ze.app.evaluate(({ webContents }) =>
+    webContents
+      .getAllWebContents()
+      .filter((contents) => contents.getType() !== 'remote')
+      // getLastWebPreferences() is an internal Electron API (no public equivalent); if a future
+      // Electron removes it this test fails loudly instead of silently passing.
+      .map((contents) => ({
+        url: contents.getURL(),
+        preferences: (contents as unknown as { getLastWebPreferences(): Electron.WebPreferences | null }).getLastWebPreferences(),
+      })),
+  )
+  expect(preferences.length).toBeGreaterThanOrEqual(3)
+  for (const { url, preferences: prefs } of preferences) {
+    expect.soft(prefs?.sandbox, `sandbox for ${url}`).toBe(true)
+    expect.soft(prefs?.contextIsolation, `context isolation for ${url}`).toBe(true)
+    expect.soft(prefs?.nodeIntegration, `node integration for ${url}`).toBe(false)
+    expect.soft(prefs?.webviewTag, `webview tag for ${url}`).toBe(false)
+  }
+
+  const page = await ze.page('/links')
+  expect(
+    await page.evaluate(() => [
+      typeof (window as { require?: unknown }).require,
+      typeof (window as { process?: unknown }).process,
+      typeof (window as { ze?: unknown }).ze,
+    ]),
+  ).toEqual(['undefined', 'undefined', 'undefined'])
+})
+
+test('web pages cannot open local files; the address bar only accepts web addresses', async ({ ze }) => {
+  await ze.addAccount('Account A', '/account?acct=A')
+  const page = await ze.page('acct=A')
+  await page.evaluate(() => {
+    location.href = 'file:///C:/Windows/win.ini'
+  })
+  await page.waitForTimeout(500)
+  expect(page.url()).toContain('/account?acct=A')
+
+  const address = ze.ui.getByTestId('address-field')
+  await address.getByRole('button').click()
+  await address.getByRole('textbox', { name: 'Address' }).fill('file:///C:/Windows/win.ini')
+  await address.getByRole('textbox', { name: 'Address' }).press('Enter')
+  await expect(ze.ui.getByTestId('state-invalid-url')).toBeVisible()
+})
+
+test('the app UI cannot be navigated away, opens no windows and runs under a strict content policy', async ({ ze }) => {
+  const windowsBefore = ze.app.windows().length
+  const opened = await ze.ui.evaluate(() => window.open('https://example.invalid/') === null)
+  expect(opened).toBe(true)
+  await ze.ui.evaluate(() => {
+    location.href = 'https://example.invalid/'
+  })
+  await ze.ui.waitForTimeout(500)
+  expect(ze.ui.url()).toBe('app://ui/index.html')
+  expect(ze.app.windows()).toHaveLength(windowsBefore)
+  // Injected inline scripts must not run (code evaluated by the test tool itself is exempt from CSP).
+  const injected = await ze.ui.evaluate(
+    () =>
+      new Promise<{ inline: boolean; remote: boolean }>((resolve) => {
+        const flags = window as unknown as { __inline?: boolean; __remote?: boolean }
+        const inline = document.createElement('script')
+        inline.textContent = 'window.__inline = true'
+        document.head.append(inline)
+        const remote = document.createElement('script')
+        remote.src = 'https://example.invalid/evil.js'
+        remote.onerror = () => resolve({ inline: flags.__inline === true, remote: false })
+        remote.onload = () => resolve({ inline: flags.__inline === true, remote: true })
+        document.head.append(remote)
+        setTimeout(() => resolve({ inline: flags.__inline === true, remote: false }), 1000)
+      }),
+  )
+  expect(injected).toEqual({ inline: false, remote: false })
+  expect(await ze.ui.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content')).toContain("script-src 'self'")
+})
+
+test('the main process rejects malformed and unknown commands', async ({ ze }) => {
+  const result = await ze.ui.evaluate(async () => {
+    const bridge = (window as unknown as { ze: { invoke: (command: string, payload: unknown) => Promise<unknown> } }).ze
+    const errors: string[] = []
+    for (const [command, payload] of [
+      ['account:select', { accountId: '../../Windows' }],
+      ['account:delete', { accountId: 42 }],
+      ['shell:openExternal', { url: 'file:///C:/' }],
+      ['settings:update', { patch: { sidebarWidth: 1_000_000 } }],
+    ] as const) {
+      try {
+        await bridge.invoke(command, payload)
+        errors.push('accepted')
+      } catch (error) {
+        errors.push((error as Error).message)
+      }
+    }
+    return errors
+  })
+  expect(result).toEqual(['Invalid request.', 'Invalid request.', 'Unknown command.', 'Invalid request.'])
+})
+
+test('website permissions are denied unless the user allows them', async ({ ze }) => {
+  await ze.addAccount('Account A', '/notify?acct=A')
+  const page = await ze.page('/notify')
+  await page.locator('#ask').click()
+  const prompt = ze.ui.getByTestId('prompt-bar')
+  await expect(prompt).toContainText('wants to show notifications')
+  await prompt.getByTestId('prompt-block').click()
+  await expect(page.locator('#result')).toHaveText('denied')
+  await expect(prompt).toBeHidden()
+})
+
+test('links to other applications need confirmation; dangerous ones are refused', async ({ ze }) => {
+  await ze.addAccount('Account A', '/links?acct=A')
+  const page = await ze.page('/links')
+  // A plain click: Playwright would otherwise wait for the navigation the prompt is holding.
+  await page.evaluate(() => document.getElementById('mailto')?.click())
+  const prompt = ze.ui.getByTestId('prompt-bar')
+  await expect(prompt).toContainText('mailto')
+  await prompt.getByTestId('prompt-block').click()
+  await expect(prompt).toBeHidden()
+
+  await page.evaluate(() => {
+    const link = document.createElement('a')
+    link.href = 'ms-msdt:/id PCWDiagnostic'
+    document.body.append(link)
+    link.click()
+  })
+  await page.waitForTimeout(800)
+  await expect(prompt).toBeHidden()
+})

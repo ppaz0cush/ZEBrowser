@@ -1,7 +1,7 @@
 name: Feature request
 description: A new capability.
-labels: ["type:feature"]
-projects: ["ppaz0cush/2"]
+labels: ['type:feature']
+projects: ['ppaz0cush/2']
 body:
   - type: textarea
     id: need

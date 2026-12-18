@@ -23,7 +23,14 @@ export class ZeApp {
     this.app = await electron.launch({
       args: [ROOT],
       cwd: ROOT,
-      env: { ...process.env, ZE_DATA_DIR: this.dataDir, ZE_TEST: '1', ZE_ADBLOCK_LISTS: this.site.url('/filters.txt'), ...extraEnv },
+      env: {
+        ...process.env,
+        ZE_DATA_DIR: this.dataDir,
+        ZE_TEST: '1',
+        ZE_ADBLOCK_LISTS: this.site.url('/filters.txt'),
+        ZE_DOWNLOADS_DIR: join(this.dataDir, 'test-downloads'),
+        ...extraEnv,
+      },
     })
     this.ui = await this.app.firstWindow()
     await this.ui.waitForSelector('[data-testid="welcome"], [data-testid="account-list"]', { timeout: 30_000 })
@@ -80,6 +87,35 @@ export class ZeApp {
   /** URLs of the website views that are visible (exactly one while a page is shown). */
   async visibleUrls(): Promise<string[]> {
     return (await this.viewVisibility()).filter((view) => view.visible).map((view) => view.url)
+  }
+
+  /**
+   * Presses keys inside a web page through the native input path (like a real keyboard).
+   * Playwright's own keyboard bypasses Electron's input hooks, so app shortcuts would not see it.
+   */
+  async pressInPage(marker: string, keyCode: string, modifiers: ('control' | 'alt' | 'shift')[] = []): Promise<void> {
+    await this.app.evaluate(
+      ({ webContents }, { marker, keyCode, modifiers }) => {
+        const contents = webContents.getAllWebContents().find((item) => item.getURL().includes(marker))
+        if (!contents) throw new Error(`no page with ${marker}`)
+        contents.focus()
+        contents.sendInputEvent({ type: 'keyDown', keyCode, modifiers })
+        contents.sendInputEvent({ type: 'keyUp', keyCode, modifiers })
+      },
+      { marker, keyCode, modifiers },
+    )
+  }
+
+  /** Runs JavaScript in a web page through the main process (works after a renderer crash, unlike Playwright's page handle). */
+  async evaluateInView<T>(marker: string, script: string): Promise<T> {
+    return this.app.evaluate(
+      async ({ webContents }, { marker, script }) => {
+        const contents = webContents.getAllWebContents().find((item) => item.getURL().includes(marker) && !item.isCrashed())
+        if (!contents) throw new Error(`no live page with ${marker}`)
+        return (await contents.executeJavaScript(script)) as T
+      },
+      { marker, script },
+    )
   }
 
   closeTabButton(index: number): Locator {
