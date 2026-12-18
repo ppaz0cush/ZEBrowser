@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readdirSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from './fixtures'
 
@@ -150,4 +150,23 @@ test('tabs: open, switch, close and reopen; address bar navigation and errors', 
   await address.getByRole('textbox', { name: 'Address' }).fill('http://127.0.0.1:9/unreachable')
   await address.getByRole('textbox', { name: 'Address' }).press('Enter')
   await expect(ze.ui.getByTestId('state-unavailable')).toBeVisible()
+})
+
+test('a damaged settings file is replaced by the latest automatic copy; logins are kept', async ({ ze }) => {
+  await ze.addAccount('Account A', '/account?acct=A')
+  await ze.signIn(await ze.page('acct=A'), 'Alice')
+  // Closing the app copies the settings that changed during the session.
+  await ze.close()
+  expect(readdirSync(join(ze.dataDir, 'backups', 'automatic')).filter((name) => name.endsWith('.db')).length).toBeGreaterThan(0)
+
+  // A disk fault overwrites the start of the settings file.
+  const fd = openSync(join(ze.dataDir, 'application.db'), 'r+')
+  writeSync(fd, Buffer.alloc(100, 0x5a), 0, 100, 0)
+  closeSync(fd)
+
+  // The user answers "Restore this copy" (native dialog; answered through the test switch).
+  await ze.launch({ ZE_TEST_RECOVERY: 'restore' })
+  await expect(ze.accountRow('Account A')).toBeVisible()
+  expect(await ze.identity(await ze.page('acct=A'))).toEqual(['Alice', 'Alice', 'Alice'])
+  expect(readdirSync(join(ze.dataDir, 'backups', 'damaged'))).toHaveLength(1)
 })

@@ -15,7 +15,10 @@ import { ProfileCleaner } from '@infra/browser/profile-cleaner'
 import { ViewEngine } from '@infra/browser/view-engine'
 import { registerCommandServer, type CommandHandlers } from '@infra/ipc/command-server'
 import { StatePublisher } from '@infra/ipc/state-publisher'
-import { DatabaseError, openDatabase, type AppDatabase } from '@infra/persistence/database'
+import { DatabaseError, type AppDatabase } from '@infra/persistence/database'
+import { AutomaticCopies } from '@infra/persistence/automatic-copies'
+import { askWithDialog, openSettingsDatabase, RECOVERY_CHOICES, type RecoveryChoice } from './database-recovery'
+import { automaticCopiesDir } from '@infra/persistence/recovery'
 import { MetaStore, PendingDeletions, PermissionStore } from '@infra/persistence/stores'
 import { loadWorkspace, SqliteWorkspaceRepository } from '@infra/persistence/workspace-repository'
 import { prepareDataPaths, resolveDataRoot, type DataPaths } from '@infra/platform/data-paths'
@@ -35,6 +38,13 @@ const newId = (prefix: string) => `${prefix}-${randomUUID()}`
 function fail(title: string, message: string): void {
   dialog.showErrorBox(title, message)
   app.exit(1)
+}
+
+/** Automated tests cannot click native dialogs; they choose the recovery answer up front. */
+function testRecoveryChoice(): (() => RecoveryChoice) | null {
+  const choice = process.env.ZE_TEST_RECOVERY
+  if (!TEST_MODE || !choice || !(RECOVERY_CHOICES as readonly string[]).includes(choice)) return null
+  return () => choice as RecoveryChoice
 }
 
 /** Paths and single-instance lock must be settled before Chromium touches any storage. */
@@ -89,13 +99,17 @@ async function start(paths: DataPaths): Promise<void> {
   session.defaultSession.setPermissionCheckHandler((_contents, permission) => permission === 'clipboard-sanitized-write')
   if (!DEV_RENDERER_URL) serveUi(join(import.meta.dirname, '../renderer'))
 
-  let db: AppDatabase
+  let db: AppDatabase | null
   try {
-    db = await openDatabase(paths.database, { backupsDir: paths.backups, log: (message) => log.info(message) })
+    db = await openSettingsDatabase(paths, log, testRecoveryChoice() ?? askWithDialog)
   } catch (error) {
     log.error('database could not be opened', error)
     const message = error instanceof DatabaseError ? error.message : 'The settings database could not be opened.'
     fail('ZE Browser could not start', `${message}\n\nNothing was changed. Data folder:\n${paths.root}`)
+    return
+  }
+  if (!db) {
+    app.exit(0)
     return
   }
 
@@ -111,9 +125,8 @@ async function start(paths: DataPaths): Promise<void> {
 async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void> {
   const sessions = new AccountSessions()
   const cleaner = new ProfileCleaner({ browserDir: paths.browser, pending: new PendingDeletions(db), sessions, log })
-  await cleaner.retryPending()
-
   const record = await loadWorkspace(db)
+  await cleaner.retryPending(new Set(record.accounts.map((account) => account.id)))
   const permissionStore = await PermissionStore.load(db)
   const meta = new MetaStore(db)
   const window = createMainWindow({
@@ -222,12 +235,20 @@ async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void
   )
   publisher = statePublisher
 
+  const copies = new AutomaticCopies({ sqlite: db.sqlite, dir: automaticCopiesDir(paths.backups), log })
+  let copiedRevision = service.getConfigRevision()
+  if (record.accounts.length > 0) copies.ensureOne()
+
   let saveTimer: NodeJS.Timeout | null = null
   const save = () => {
     if (saveTimer) clearTimeout(saveTimer)
     saveTimer = null
     try {
       service.saveIfDirty()
+      if (service.getConfigRevision() !== copiedRevision) {
+        copiedRevision = service.getConfigRevision()
+        copies.noteChange()
+      }
     } catch (error) {
       log.error('saving the workspace failed', error)
       notify({ message: 'Your latest changes could not be saved. Details are in the log file.', tone: 'error' })
@@ -337,7 +358,7 @@ async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void
     saveWindowState()
     save()
     try {
-      await Promise.race([sessions.flushAll(), new Promise((resolve) => setTimeout(resolve, 3000))])
+      await Promise.race([Promise.all([sessions.flushAll(), copies.flush()]), new Promise((resolve) => setTimeout(resolve, 3000))])
     } catch (error) {
       log.warn('flushing website data failed', error)
     }

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { backup, DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { drizzle, type SqliteRemoteDatabase } from 'drizzle-orm/sqlite-proxy'
@@ -7,7 +7,7 @@ import * as schema from './schema'
 
 export type AppOrm = SqliteRemoteDatabase<typeof schema>
 
-export type DatabaseErrorKind = 'newer-schema' | 'migration-failed' | 'backup-failed' | 'open-failed'
+export type DatabaseErrorKind = 'newer-schema' | 'migration-failed' | 'backup-failed' | 'open-failed' | 'damaged'
 
 /** The database could not be opened or upgraded. User data is left untouched. */
 export class DatabaseError extends Error {
@@ -47,12 +47,50 @@ export interface SqlQuery {
   toSQL(): { sql: string; params: unknown[] }
 }
 
+/**
+ * True when SQLite reports that the file itself is damaged (SQLITE_CORRUPT or SQLITE_NOTADB).
+ * Locks, I/O and permission errors are not damage and must never lead to replacing the file.
+ */
+export function isDamageError(error: unknown): boolean {
+  let current: unknown = error
+  for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
+    const code = (current as { errcode?: unknown }).errcode
+    if (typeof code === 'number' && (code & 0xff) === 11) return true
+    if (typeof code === 'number' && (code & 0xff) === 26) return true
+    current = current.cause
+  }
+  return false
+}
+
+/** Runs SQLite's structural check; throws a 'damaged' DatabaseError if the file is not intact. */
+export function assertIntact(sqlite: DatabaseSync): void {
+  const rows = sqlite.prepare('PRAGMA quick_check').all() as { quick_check: string }[]
+  if (rows.length !== 1 || rows[0]?.quick_check !== 'ok') {
+    throw new DatabaseError('damaged', 'The settings database is damaged.', {
+      cause: new Error(rows.map((row) => row.quick_check).join('; ')),
+    })
+  }
+}
+
+/** Opens the file; the handle is closed again if setup fails (Windows keeps open files locked). */
+function connect(file: string): DatabaseSync {
+  const sqlite = new DatabaseSync(file, { enableForeignKeyConstraints: true })
+  try {
+    sqlite.exec('PRAGMA synchronous = FULL')
+    sqlite.exec('PRAGMA busy_timeout = 3000')
+    return sqlite
+  } catch (error) {
+    sqlite.close()
+    throw error
+  }
+}
+
 function userVersion(sqlite: DatabaseSync): number {
   const row = sqlite.prepare('PRAGMA user_version').get() as { user_version: number } | undefined
   return row?.user_version ?? 0
 }
 
-function timestamp(date: Date): string {
+export function timestamp(date: Date): string {
   return date.toISOString().replace(/[:.]/gu, '-')
 }
 
@@ -69,15 +107,21 @@ export async function openDatabase(file: string, options: OpenDatabaseOptions): 
   const existed = existsSync(file) && statSync(file).size > 0
   let sqlite: DatabaseSync
   try {
-    sqlite = new DatabaseSync(file, { enableForeignKeyConstraints: true })
-    sqlite.exec('PRAGMA synchronous = FULL')
-    sqlite.exec('PRAGMA busy_timeout = 3000')
+    sqlite = connect(file)
   } catch (error) {
+    if (isDamageError(error)) throw new DatabaseError('damaged', 'The settings database is damaged.', { cause: error })
     throw new DatabaseError('open-failed', 'The settings database could not be opened.', { cause: error })
   }
 
   try {
-    const current = userVersion(sqlite)
+    let current: number
+    try {
+      current = userVersion(sqlite)
+      assertIntact(sqlite)
+    } catch (error) {
+      if (isDamageError(error)) throw new DatabaseError('damaged', 'The settings database is damaged.', { cause: error })
+      throw error
+    }
     if (current > migrations.length) {
       throw new DatabaseError(
         'newer-schema',
@@ -90,8 +134,11 @@ export async function openDatabase(file: string, options: OpenDatabaseOptions): 
       mkdirSync(options.backupsDir, { recursive: true })
       backupPath = join(options.backupsDir, `application-v${current}-${timestamp(options.now?.() ?? new Date())}.db`)
       try {
-        await backup(sqlite, backupPath)
+        // Written under a temporary name so an interrupted copy is never mistaken for a backup.
+        await backup(sqlite, `${backupPath}.partial`)
+        renameSync(`${backupPath}.partial`, backupPath)
       } catch (error) {
+        rmSync(`${backupPath}.partial`, { force: true })
         throw new DatabaseError('backup-failed', 'Could not back up the settings database before upgrading it.', { cause: error })
       }
       log(`database backup before upgrade: ${backupPath}`)

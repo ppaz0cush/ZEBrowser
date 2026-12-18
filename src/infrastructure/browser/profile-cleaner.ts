@@ -19,10 +19,16 @@ export class ProfileCleaner {
     return join(this.deps.browserDir, 'Partitions', accountId)
   }
 
-  /** Call at start-up before any account session is opened. */
-  async retryPending(): Promise<void> {
+  /**
+   * Call at start-up before any account session is opened. Login data of accounts that exist in
+   * the loaded settings is never removed (for example after restoring an older copy).
+   */
+  async retryPending(existing: ReadonlySet<string>): Promise<void> {
     for (const accountId of await this.deps.pending.list()) {
-      if (this.removeFolder(accountId)) this.deps.pending.remove(accountId)
+      if (existing.has(accountId)) {
+        this.deps.pending.remove(accountId)
+        this.deps.log.warn(`kept login data of an existing account that was listed for removal (${accountId})`)
+      } else if (this.removeFolder(accountId)) this.deps.pending.remove(accountId)
       else this.deps.log.warn(`login data of a deleted account is still locked; retrying at next start (${accountId})`)
     }
   }
