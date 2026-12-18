@@ -51,6 +51,18 @@ workspaces that hide accounts, per-tab or per-site ad-block rules, enterprise/te
 | 2026-12-19 | Unsigned builds are acceptable (Windows SmartScreen warns on first run) |
 | 2026-12-19 | Updates: manual "Check for updates" button only (GitHub Releases); the app never contacts the internet by itself for updates |
 | 2026-12-19 | Prototype code is published later in an owner-defined repository structure |
+| 2026-12-19 | Repository structure defined by the owner (src/core, modules, infrastructure, renderer, preload, bootstrap; tests by kind) — implemented |
+
+### Assumptions made autonomously (overnight build, 2026-12-19) — please review
+
+| Topic | Assumption | Revisit |
+|---|---|---|
+| Brief vs. earlier decisions | The overnight brief listed per-account adblock and muting accounts; the earlier explicit owner decisions (global adblock only, no mute) were kept | Tell us if the brief should win |
+| Sign-in providers | Default (honest) Electron user agent; Google sign-in may refuse embedded browsers | Issue #64 |
+| Sleeping | Default idle time 15 minutes (provisional); never while audio, camera/microphone, downloads or popups are active | After real use |
+| Storage | SQLite instead of the earlier "versioned JSON file" proposal (brief preference; safer transactions) | — |
+| Adblock engine | Ghostery's core filter engine with network filtering only (its Electron adapter breaks with many sessions) | Cosmetic filtering later |
+| Updates | Update.bat from a downloaded ZIP; the in-app "Check for updates" button is still planned (#61) | — |
 
 ## References
 
@@ -61,6 +73,9 @@ branding are copied, and the project does not depend on them.
 
 ## Status
 
-- **v0.1 Interactive UI Prototype** — implemented locally (mock data, no real websites);
-  awaiting the owner's formal acceptance. Its code is not yet published.
-- Planning for v0.2 onwards is tracked in the [GitHub Project](https://github.com/users/ppaz0cush/projects/2).
+- **v0.1 Interactive UI Prototype** — its UI is now the desktop app's UI (still available as
+  "mock mode" for UI review: `npm run dev:ui`); awaiting the owner's acceptance (#1).
+- **v0.2 Core Multi-Account Browser** — implemented on branch `develop` and verified by automated
+  tests (plus many v0.3–v0.5 items); awaiting the owner's review. Not released yet.
+- Progress and remaining work: [GitHub Project](https://github.com/users/ppaz0cush/projects/2) and
+  [docs/development/HANDOFF.md](docs/development/HANDOFF.md).

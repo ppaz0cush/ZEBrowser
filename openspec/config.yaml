@@ -13,6 +13,9 @@ rules:
     - State what is out of scope
   tasks:
     - Include tests and documentation updates as tasks
+githubCopilot:
+  cloudAgent: false
+skillsScope: project
 
 # Project context (optional)
 # Add only constraints that should guide OpenSpec artifacts and workflows.
