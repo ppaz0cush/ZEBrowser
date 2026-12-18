@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { expect, test } from '../e2e/fixtures'
 
 /**
@@ -136,4 +138,26 @@ test('links to other applications need confirmation; dangerous ones are refused'
   })
   await page.waitForTimeout(800)
   await expect(prompt).toBeHidden()
+})
+
+test('the app itself contacts no servers: only the websites that are opened (privacy)', async ({ ze }) => {
+  // Chromium's network log records every connection of every process from start to exit.
+  const netLog = join(ze.dataDir, 'net-log.json')
+  await ze.close()
+  await ze.launch({}, [`--log-net-log=${netLog}`])
+  await ze.addAccount('Account A', '/unsaved?acct=A')
+  const page = await ze.page('/unsaved')
+  // Misspelled words start the spell checker (it must not download dictionaries).
+  await page.locator('#text').click()
+  await page.keyboard.type('Thiss sentense has mispelled wurds ')
+  await ze.ui.keyboard.press('Control+,')
+  await expect(ze.ui.getByTestId('settings-page')).toBeVisible()
+  await ze.ui.keyboard.press('Escape')
+  await page.waitForTimeout(3000)
+  await ze.close()
+
+  const hosts = new Set([...readFileSync(netLog, 'utf8').matchAll(/\b(?:https?|wss?):\/\/([a-z0-9.-]+)/giu)].map((match) => match[1]))
+  // Test mode loads ad-block lists from the local test site; in normal use the only other
+  // traffic of the app's own is the ad-block filter download (REQUIREMENTS 14).
+  expect([...hosts]).toEqual(['127.0.0.1'])
 })

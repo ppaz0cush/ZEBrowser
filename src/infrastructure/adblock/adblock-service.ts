@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { net, type OnBeforeRequestListenerDetails, type Session } from 'electron'
-import { adsAndTrackingLists, ENGINE_VERSION, FiltersEngine, Request } from '@ghostery/adblocker'
+import { adsAndTrackingLists, ENGINE_VERSION, fetchLists, fetchResources, FiltersEngine, Request } from '@ghostery/adblocker'
 import type { AdblockState } from '@core/ipc/contract'
 import type { Logger } from '../platform/logger'
 
@@ -58,6 +58,11 @@ export class AdblockService {
       onBlocked: () => void
       /** Filter lists to use; defaults to Ghostery's ads-and-tracking selection (EasyList, EasyPrivacy, uBlock filters). */
       listUrls?: readonly string[]
+      /**
+       * Download the stand-in scripts and images used by redirect rules (keeps pages working when
+       * a script they expect is blocked). Off for tests, which use local lists only.
+       */
+      redirectResources?: boolean
     },
   ) {
     this.cacheFile = join(deps.cacheDir, `engine-v${ENGINE_VERSION}.bin`)
@@ -141,11 +146,22 @@ export class AdblockService {
 
   private async refresh(): Promise<void> {
     try {
-      const engine = await FiltersEngine.fromLists((url) => net.fetch(url), [...(this.deps.listUrls ?? adsAndTrackingLists)], {
+      // An error page must never replace good cached lists.
+      const fetchOk = async (url: string) => {
+        const response = await net.fetch(url)
+        if (!response.ok) throw new Error(`filter download failed (HTTP ${response.status})`)
+        return response
+      }
+      const [lists, resources] = await Promise.all([
+        fetchLists(fetchOk, [...(this.deps.listUrls ?? adsAndTrackingLists)]),
+        this.deps.redirectResources === false ? Promise.resolve(null) : fetchResources(fetchOk),
+      ])
+      const engine = FiltersEngine.parse(lists.join('\n'), {
         loadCosmeticFilters: false,
         loadNetworkFilters: true,
         enableHtmlFiltering: false,
       })
+      if (resources) engine.updateResources(resources, String(resources.length))
       mkdirSync(this.deps.cacheDir, { recursive: true })
       const temporary = `${this.cacheFile}.tmp`
       writeFileSync(temporary, engine.serialize())
