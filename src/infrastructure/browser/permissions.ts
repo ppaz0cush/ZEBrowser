@@ -1,0 +1,173 @@
+import type { Session, WebContents } from 'electron'
+import { originOf } from '@core/domain/navigation'
+import type { PromptInfo } from '@core/ipc/contract'
+import type { PermissionStore } from '../persistence/stores'
+import type { Logger } from '../platform/logger'
+
+/** Granted without asking (harmless, or always expected by websites). */
+const ALWAYS_ALLOWED = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'mediaKeySystem'])
+
+/**
+ * Windows protocol handlers that have been abused to run code (e.g. "Follina") or that only
+ * make sense inside the app. Never handed to the operating system, even if confirmed.
+ */
+const BLOCKED_PROTOCOLS = new Set([
+  'file:',
+  'javascript:',
+  'vbscript:',
+  'data:',
+  'blob:',
+  'app:',
+  'about:',
+  'chrome:',
+  'devtools:',
+  'shell:',
+  'ms-msdt:',
+  'search-ms:',
+  'search:',
+  'ms-officecmd:',
+  'ms-appinstaller:',
+  'ms-cxh:',
+  'ms-cxh-full:',
+])
+
+/** Asked once per account and website; the answer can be remembered. Everything else is denied. */
+const ASKABLE: Record<string, (mediaTypes: readonly string[]) => string> = {
+  notifications: () => 'show notifications',
+  media: (types) =>
+    types.includes('video') && types.includes('audio')
+      ? 'use your camera and microphone'
+      : types.includes('video')
+        ? 'use your camera'
+        : 'use your microphone',
+  geolocation: () => 'know your location',
+  'clipboard-read': () => 'see text and images you copied',
+}
+
+interface PendingPrompt {
+  info: PromptInfo
+  webContentsId: number
+  answer: (allow: boolean, remember: boolean) => void
+}
+
+export interface PermissionControllerDeps {
+  store: PermissionStore
+  log: Logger
+  newPromptId: () => string
+  /** Persists accounts before a decision referencing them is stored. */
+  beforeRemember: () => void
+  onChange: () => void
+}
+
+/**
+ * Website permissions per account session: explicit prompts, remembered answers and a deny-by-
+ * default policy. Also handles requests to open other applications (mailto:, tel:, …), which
+ * Electron routes through the same permission mechanism ("openExternal").
+ */
+export class PermissionController {
+  private readonly prompts: PendingPrompt[] = []
+  /** Pages currently allowed to use camera/microphone (protects them from automatic sleeping). */
+  private readonly capturing = new Map<number, string>()
+
+  constructor(private readonly deps: PermissionControllerDeps) {}
+
+  /** Session setup for an account. */
+  configure(ses: Session, accountId: string): void {
+    ses.setPermissionRequestHandler((contents, permission, callback, details) => {
+      const requestingUrl = 'requestingUrl' in details && details.requestingUrl ? details.requestingUrl : contents.getURL()
+      const origin = originOf(requestingUrl)
+      if (ALWAYS_ALLOWED.has(permission)) return callback(true)
+      if (permission === 'openExternal') {
+        const url = 'externalURL' in details && typeof details.externalURL === 'string' ? details.externalURL : ''
+        return this.askExternal(contents, accountId, origin, url, callback)
+      }
+      const describe = ASKABLE[permission]
+      if (!describe || !origin.startsWith('http')) return callback(false)
+      const mediaTypes = 'mediaTypes' in details && Array.isArray(details.mediaTypes) ? (details.mediaTypes as string[]) : []
+      const remembered = this.deps.store.get(accountId, origin, permission)
+      const decide = (allow: boolean) => {
+        if (allow && permission === 'media') this.capturing.set(contents.id, accountId)
+        callback(allow)
+      }
+      if (remembered !== undefined) return decide(remembered)
+      this.enqueue(
+        { id: this.deps.newPromptId(), kind: 'permission', accountId, origin, permission, description: describe(mediaTypes) },
+        contents,
+        (allow, remember) => {
+          if (remember) {
+            this.deps.beforeRemember()
+            this.deps.store.remember({ accountId, origin, permission, allow })
+          }
+          decide(allow)
+        },
+      )
+    })
+    ses.setPermissionCheckHandler((_contents, permission, requestingOrigin) => {
+      if (ALWAYS_ALLOWED.has(permission)) return true
+      if (!ASKABLE[permission]) return false
+      return this.deps.store.get(accountId, originOf(requestingOrigin), permission) === true
+    })
+    ses.setDevicePermissionHandler(() => false)
+    ses.setDisplayMediaRequestHandler((_request, callback) => callback({}))
+  }
+
+  list(): PromptInfo[] {
+    return this.prompts.map((prompt) => prompt.info)
+  }
+
+  respond(promptId: string, allow: boolean, remember: boolean): void {
+    const index = this.prompts.findIndex((prompt) => prompt.info.id === promptId)
+    if (index < 0) return
+    const [prompt] = this.prompts.splice(index, 1)
+    prompt.answer(allow, remember && prompt.info.kind === 'permission')
+    this.deps.onChange()
+  }
+
+  isCapturing(accountId: string): boolean {
+    return [...this.capturing.values()].includes(accountId)
+  }
+
+  /** A page navigated away or closed: its camera/microphone use ended. */
+  pageReset(webContentsId: number): void {
+    this.capturing.delete(webContentsId)
+  }
+
+  /** Denies and removes prompts of pages that are gone. */
+  dropForPage(webContentsId: number): void {
+    this.capturing.delete(webContentsId)
+    const dropped = this.prompts.filter((prompt) => prompt.webContentsId === webContentsId)
+    if (dropped.length === 0) return
+    for (const prompt of dropped) {
+      this.prompts.splice(this.prompts.indexOf(prompt), 1)
+      prompt.answer(false, false)
+    }
+    this.deps.onChange()
+  }
+
+  forgetAccount(accountId: string): void {
+    for (const prompt of this.prompts.filter((item) => item.info.accountId === accountId)) this.respond(prompt.info.id, false, false)
+    this.deps.store.forgetAccount(accountId)
+  }
+
+  /** Asks before handing a link to another application (mailto:, tel:, zalo:, …). */
+  askExternal(contents: WebContents, accountId: string, origin: string, url: string, callback: (allow: boolean) => void): void {
+    let protocol: string
+    try {
+      protocol = new URL(url).protocol
+    } catch {
+      return callback(false)
+    }
+    if (BLOCKED_PROTOCOLS.has(protocol.toLowerCase())) {
+      this.deps.log.warn(`blocked a request to open ${protocol} links`)
+      return callback(false)
+    }
+    this.enqueue({ id: this.deps.newPromptId(), kind: 'external', accountId, origin, url, protocol }, contents, (allow) => callback(allow))
+  }
+
+  private enqueue(info: PromptInfo, contents: WebContents, answer: PendingPrompt['answer']): void {
+    this.prompts.push({ info, webContentsId: contents.id, answer })
+    contents.once('destroyed', () => this.dropForPage(contents.id))
+    this.deps.log.info(`asking: ${info.kind === 'permission' ? info.permission : info.protocol} for ${info.origin}`)
+    this.deps.onChange()
+  }
+}

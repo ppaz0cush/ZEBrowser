@@ -1,0 +1,254 @@
+import { z } from 'zod'
+import { ACCOUNT_COLORS, SIDEBAR_WIDTH, SITE_ICONS, type AccountId, type AccountSession, type WorkspaceConfig } from '../domain/types'
+import { BACKUP_LIMITS } from '../domain/backup'
+import type { ShortcutIntent } from '../shortcuts'
+
+/**
+ * Typed contract between the UI (renderer) and the main process.
+ *
+ * - The UI sends commands with `invoke(command, payload)`; the main process validates every
+ *   payload with the schemas below and checks that the sender is the app's own UI.
+ * - The main process pushes the complete `AppState` (throttled) and keyboard intents.
+ * Websites never get access to this bridge.
+ */
+export { IPC_CHANNELS, type CommandReply } from './channels'
+
+const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9~_-]{0,127}$/u)
+const text = (max: number) => z.string().max(max)
+const delta = z.union([z.literal(-1), z.literal(1)])
+const tabRef = z.object({ accountId: id, tabId: id })
+
+const avatar = z.union([
+  z.object({ kind: z.literal('initials'), text: text(2).optional() }),
+  z.object({
+    kind: z.literal('image'),
+    src: z
+      .string()
+      .max(BACKUP_LIMITS.avatarBytes)
+      .regex(/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/u),
+  }),
+])
+
+export const accountDraftSchema = z.object({
+  /** Empty before the first group exists: the account then goes to a new default group. */
+  groupId: z.union([id, z.literal('')]),
+  name: z.string().trim().min(1).max(BACKUP_LIMITS.nameLength),
+  homeUrl: text(BACKUP_LIMITS.urlLength),
+  color: z.enum(ACCOUNT_COLORS),
+  avatar,
+  icon: z.enum(SITE_ICONS).optional(),
+  neverSleep: z.boolean(),
+  notifications: z.enum(['all', 'badge-only', 'off']),
+})
+export type AccountDraftInput = z.infer<typeof accountDraftSchema>
+
+const settingsPatch = z
+  .object({
+    adblock: z.boolean(),
+    sleepAfterMinutes: z
+      .number()
+      .int()
+      .min(0)
+      .max(24 * 60),
+    notifications: z.boolean(),
+    badgeStyle: z.enum(['count', 'dot']),
+    startup: z.enum(['last-account', 'first-account']),
+    theme: z.enum(['dark', 'light']),
+    sidebarWidth: z.number().int().min(SIDEBAR_WIDTH.min).max(SIDEBAR_WIDTH.max),
+  })
+  .partial()
+
+const rect = z.object({
+  x: z.number().min(0).max(100_000),
+  y: z.number().min(0).max(100_000),
+  width: z.number().min(0).max(100_000),
+  height: z.number().min(0).max(100_000),
+})
+
+const empty = z.object({}).strict()
+
+export const commandSchemas = {
+  'state:get': empty,
+
+  'account:select': z.object({ accountId: id }),
+  'account:add': z.object({ draft: accountDraftSchema }),
+  'account:update': z.object({ accountId: id, patch: accountDraftSchema.partial() }),
+  'account:delete': z.object({ accountId: id }),
+  'account:move': z.object({ accountId: id, delta }),
+  'account:moveToGroup': z.object({ accountId: id, groupId: id }),
+  'account:sleep': z.object({ accountId: id }),
+  'account:sleepAllBackground': empty,
+  'account:markRead': z.object({ accountId: id }),
+
+  'group:add': z.object({ name: text(BACKUP_LIMITS.nameLength) }),
+  'group:rename': z.object({ groupId: id, name: text(BACKUP_LIMITS.nameLength) }),
+  'group:toggle': z.object({ groupId: id }),
+  'group:move': z.object({ groupId: id, delta }),
+  'group:delete': z.object({
+    groupId: id,
+    mode: z.union([z.object({ kind: z.literal('move-accounts'), targetGroupId: id }), z.object({ kind: z.literal('delete-accounts') })]),
+  }),
+
+  'settings:update': z.object({ patch: settingsPatch }),
+
+  'tab:select': tabRef,
+  'tab:open': z.object({ accountId: id, url: text(BACKUP_LIMITS.urlLength).optional(), background: z.boolean().optional() }),
+  'tab:close': tabRef,
+  'tab:reopen': z.object({ accountId: id }),
+  'tab:navigate': tabRef.extend({ input: text(BACKUP_LIMITS.urlLength) }),
+  'tab:back': tabRef,
+  'tab:forward': tabRef,
+  'tab:reload': tabRef,
+  'tab:stop': tabRef,
+  'tab:home': tabRef,
+
+  /** Where the active web page is drawn (CSS pixels of the UI) and whether a menu/dialog covers it. */
+  'view:layout': z.object({ bounds: rect.nullable(), overlay: z.boolean() }),
+  'view:focusPage': empty,
+  'find:query': z.object({ text: text(500), forward: z.boolean(), findNext: z.boolean() }),
+  'find:stop': empty,
+  'zoom:change': z.object({ action: z.enum(['in', 'out', 'reset']) }),
+  'window:toggleFullscreen': empty,
+
+  'prompt:respond': z.object({ promptId: id, allow: z.boolean(), remember: z.boolean() }),
+  'permissions:revoke': z.object({ accountId: id, origin: text(2048), permission: text(64) }),
+
+  'download:open': z.object({ downloadId: id }),
+  'download:showInFolder': z.object({ downloadId: id }),
+  'download:cancel': z.object({ downloadId: id }),
+  'download:clear': empty,
+
+  'backup:export': empty,
+  'backup:chooseImport': empty,
+  'backup:applyImport': z.object({ token: id }),
+
+  'adblock:update': empty,
+  'app:openDataFolder': empty,
+} as const
+
+export type CommandName = keyof typeof commandSchemas
+/** What the UI sends. */
+export type CommandPayload<C extends CommandName> = z.input<(typeof commandSchemas)[C]>
+/** What the main process receives after validation. */
+export type CommandInput<C extends CommandName> = z.output<(typeof commandSchemas)[C]>
+
+export type ImportChoice =
+  | { status: 'cancelled' }
+  | { status: 'invalid'; fileName: string; errors: string[] }
+  | {
+      status: 'ready'
+      token: string
+      fileName: string
+      exportedAt: string | null
+      groups: number
+      accounts: number
+      warnings: string[]
+      /** Accounts that already exist on this computer and stay signed in. */
+      keptSignedIn: number
+      /** Current accounts that are not in the file: removed together with their saved logins. */
+      removedAccounts: string[]
+    }
+
+interface CommandResults {
+  'state:get': AppState
+  'account:add': { accountId: string }
+  'group:add': { groupId: string }
+  'backup:export': { status: 'saved' | 'cancelled'; fileName?: string }
+  'backup:chooseImport': ImportChoice
+  'backup:applyImport': { status: 'imported' }
+}
+export type CommandResult<C extends CommandName> = C extends keyof CommandResults ? CommandResults[C] : void
+
+export interface DownloadInfo {
+  id: string
+  accountId: string
+  fileName: string
+  state: 'progressing' | 'completed' | 'cancelled' | 'interrupted'
+  receivedBytes: number
+  totalBytes: number
+  startedAt: number
+}
+
+export type PromptInfo =
+  | {
+      id: string
+      kind: 'permission'
+      accountId: string
+      origin: string
+      /** Electron permission name, e.g. "notifications", "media", "geolocation". */
+      permission: string
+      /** Plain-language description, e.g. "use your camera and microphone". */
+      description: string
+    }
+  | { id: string; kind: 'external'; accountId: string; origin: string; url: string; protocol: string }
+
+export interface PermissionDecision {
+  accountId: string
+  origin: string
+  permission: string
+  allow: boolean
+}
+
+export interface FindState {
+  tabId: string
+  text: string
+  activeMatch: number
+  matches: number
+}
+
+export interface AdblockState {
+  status: 'off' | 'loading' | 'active' | 'unavailable'
+  /** When the filter lists in use were downloaded (ISO date), if known. */
+  listsUpdatedAt: string | null
+  error?: string
+}
+
+export interface AppInfo {
+  version: string
+  electron: string
+  chrome: string
+  dataDir: string
+  portable: boolean
+}
+
+/** Frequently changing part of the workspace: tabs, loading states, unread counts. */
+export interface WorkspaceRuntime {
+  sessions: Record<AccountId, AccountSession>
+  activeAccountId: AccountId | null
+  /** Requests blocked by the global adblock since the app started. */
+  blockedCount: number
+  /** No workspace yet: the welcome screen is shown. */
+  firstLaunch: boolean
+}
+
+/** Everything the UI shows; pushed by the main process whenever it changes. */
+export interface AppState {
+  revision: number
+  /** Changes whenever groups, accounts or settings change. */
+  configRevision: number
+  /** Groups, accounts and settings; omitted when unchanged since the previous state sent. */
+  config?: WorkspaceConfig
+  runtime: WorkspaceRuntime
+  downloads: DownloadInfo[]
+  prompts: PromptInfo[]
+  permissions: PermissionDecision[]
+  find: FindState | null
+  /** Zoom of the active tab in percent. */
+  zoomPercent: number
+  fullscreen: boolean
+  adblock: AdblockState
+  app: AppInfo
+}
+
+export interface Notice {
+  message: string
+  tone: 'info' | 'success' | 'error'
+}
+
+/** API exposed to the UI as `window.ze` by the preload script. */
+export interface ZeBridge {
+  invoke<C extends CommandName>(command: C, payload: CommandPayload<C>): Promise<CommandResult<C>>
+  onState(listener: (state: AppState) => void): () => void
+  onIntent(listener: (intent: ShortcutIntent) => void): () => void
+  onNotice(listener: (notice: Notice) => void): () => void
+}

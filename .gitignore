@@ -1,8 +1,12 @@
 node_modules/
-dist/
 out/
+dist/
 release/
+.local/
 test-results/
 playwright-report/
+coverage/
 *.log
-.env*
+.vite/
+.DS_Store
+Thumbs.db
