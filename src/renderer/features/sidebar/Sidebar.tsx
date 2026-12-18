@@ -8,6 +8,7 @@ import { ZeLogo } from '@/features/browser/ZeLogo'
 import { cn } from '@/lib/utils'
 import { useAvatarTexts, useGroupedAccounts } from '@/state/selectors'
 import { useUi } from '@/state/ui-store'
+import { useWorkspace } from '@/state/workspace-store'
 import { AccountRow } from './AccountRow'
 import { GroupHeader } from './GroupHeader'
 
@@ -16,6 +17,18 @@ export function Sidebar({ compact, resizeHandle }: { compact: boolean; resizeHan
   const grouped = useGroupedAccounts()
   const avatarTexts = useAvatarTexts()
   const { ref: fadeRef, style: fadeStyle } = useScrollFade<HTMLElement>('y')
+  const activeAccountId = useWorkspace((state) => state.activeAccountId)
+
+  // The active account is always visible in the list (also after start-up or Alt+↑/↓).
+  useEffect(() => {
+    if (!activeAccountId) return
+    const frame = requestAnimationFrame(() =>
+      document
+        .querySelector(`[data-testid="account-list"] [data-account-id="${CSS.escape(activeAccountId)}"]`)
+        ?.scrollIntoView({ block: 'nearest' }),
+    )
+    return () => cancelAnimationFrame(frame)
+  }, [activeAccountId])
   const filterOpen = useUi((state) => state.filterOpen)
   const { setFilterOpen, setAccountDialog, openSettings } = useUi.getState()
   const [filter, setFilter] = useState('')

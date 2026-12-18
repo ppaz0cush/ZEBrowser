@@ -207,7 +207,14 @@ test('backup: invalid file is explained, valid file previewed and imported', asy
 })
 
 test('theme switch and sidebar width are remembered', async ({ page }) => {
-  await open(page)
+  // Appearance is part of the saved settings; ?sample= sessions are never saved, so start a real workspace.
+  await open(page, null)
+  await page.getByRole('button', { name: 'Add your first account' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Account name').fill('Main')
+  await dialog.getByLabel('Home page').fill('voz.vn')
+  await dialog.getByRole('button', { name: 'Add account' }).click()
+  await expect(content(page)).toBeVisible()
   await expect(page.locator('html')).toHaveClass(/dark/)
   await page.keyboard.press('Control+,')
   await page.getByRole('button', { name: 'Appearance' }).click()

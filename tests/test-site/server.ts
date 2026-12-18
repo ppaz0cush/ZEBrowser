@@ -94,9 +94,9 @@ function toneWav(): Buffer {
   return Buffer.concat([header, data])
 }
 
-/** 16×16 solid blue PNG. */
+/** 16×16 solid green PNG. */
 const FAVICON = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGNkYPjPQApgIkn1qIahqwEAOMkBH8rmT2UAAAAASUVORK5CYII=',
+  'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGPQn+dCEmIY1TCqYfhqAAAOjhEQZMSaiQAAAABJRU5ErkJggg==',
   'base64',
 )
 
