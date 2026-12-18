@@ -1,0 +1,165 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { _electron as electron, expect, test as base, type ElectronApplication, type Locator, type Page } from '@playwright/test'
+import { startTestSite, type TestSite } from '../test-site/server'
+
+export const ROOT = resolve(import.meta.dirname, '../..')
+
+/**
+ * The real desktop app (built `out/` folder) with a disposable data folder. The local test site
+ * plays the role of the websites; no real website or account is ever used.
+ */
+export class ZeApp {
+  app!: ElectronApplication
+  ui!: Page
+
+  constructor(
+    readonly dataDir: string,
+    readonly site: TestSite,
+  ) {}
+
+  async launch(extraEnv: Record<string, string> = {}): Promise<void> {
+    this.app = await electron.launch({
+      args: [ROOT],
+      cwd: ROOT,
+      env: { ...process.env, ZE_DATA_DIR: this.dataDir, ZE_TEST: '1', ZE_ADBLOCK_LISTS: this.site.url('/filters.txt'), ...extraEnv },
+    })
+    this.ui = await this.app.firstWindow()
+    await this.ui.waitForSelector('[data-testid="welcome"], [data-testid="account-list"]', { timeout: 30_000 })
+  }
+
+  async close(): Promise<void> {
+    await this.app.close()
+  }
+
+  async restart(): Promise<void> {
+    await this.close()
+    await this.launch()
+  }
+
+  accountRow(name: string): Locator {
+    return this.ui.locator('[data-account-id]', { hasText: name })
+  }
+
+  tabs(): Locator {
+    return this.ui.getByTestId('tab-strip').getByRole('tab')
+  }
+
+  /** Adds an account through the UI and waits until it is listed. */
+  async addAccount(name: string, homePath: string): Promise<void> {
+    const welcome = this.ui.getByRole('button', { name: 'Add your first account' })
+    if (await welcome.isVisible()) await welcome.click()
+    else await this.ui.getByTestId('account-list').locator('xpath=..').getByRole('button', { name: 'Add account' }).click()
+    const dialog = this.ui.getByRole('dialog')
+    await dialog.locator('#account-name').fill(name)
+    await dialog.locator('#account-url').fill(this.site.url(homePath))
+    await dialog.getByRole('button', { name: 'Add account' }).click()
+    await expect(this.accountRow(name)).toBeVisible()
+  }
+
+  async selectAccount(name: string): Promise<void> {
+    await this.accountRow(name).click()
+    await expect(this.accountRow(name)).toHaveAttribute('aria-current', 'page')
+  }
+
+  /** Which website views of the main window are currently shown (URL → visible). */
+  async viewVisibility(): Promise<{ url: string; visible: boolean }[]> {
+    return this.app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .filter((window) => window.contentView.children.length > 0)
+        .flatMap((window) =>
+          window.contentView.children.map((view) => ({
+            url: 'webContents' in view ? (view as Electron.WebContentsView).webContents.getURL() : '',
+            visible: view.getVisible(),
+          })),
+        ),
+    )
+  }
+
+  /** URLs of the website views that are visible (exactly one while a page is shown). */
+  async visibleUrls(): Promise<string[]> {
+    return (await this.viewVisibility()).filter((view) => view.visible).map((view) => view.url)
+  }
+
+  closeTabButton(index: number): Locator {
+    return this.ui
+      .getByTestId('tab-strip')
+      .getByRole('button', { name: /^Close / })
+      .nth(index)
+  }
+
+  /** Website pages currently alive (WebContentsViews and popups), excluding the app UI. */
+  webPages(): Page[] {
+    return this.app
+      .context()
+      .pages()
+      .filter((page) => page !== this.ui && !page.isClosed() && page.url().startsWith(this.site.origin))
+  }
+
+  /** The live website page whose URL contains `marker` (waits until it exists). */
+  async page(marker: string, timeout = 20_000): Promise<Page> {
+    const deadline = Date.now() + timeout
+    for (;;) {
+      const found = this.webPages().find((page) => page.url().includes(marker))
+      if (found) {
+        await found.waitForLoadState('domcontentloaded')
+        return found
+      }
+      if (Date.now() > deadline)
+        throw new Error(
+          `No website page with "${marker}" (pages: ${this.webPages()
+            .map((p) => p.url())
+            .join(', ')})`,
+        )
+      await new Promise((done) => setTimeout(done, 100))
+    }
+  }
+
+  async signIn(page: Page, user: string): Promise<void> {
+    await page.locator('#user').fill(user)
+    await page.locator('#login').click()
+    await expect(page.locator('#status')).toHaveText(`Signed in as ${user}`)
+    await expect(page.locator('#idb-user')).toHaveText(user)
+  }
+
+  /** Identity shown by an account page through cookie, localStorage and IndexedDB. */
+  async identity(page: Page): Promise<string[]> {
+    await expect(page.locator('body')).toHaveAttribute('data-ready', '1')
+    return [
+      await page.locator('#cookie-user').innerText(),
+      await page.locator('#storage-user').innerText(),
+      await page.locator('#idb-user').innerText(),
+    ]
+  }
+}
+
+interface Fixtures {
+  ze: ZeApp
+}
+
+interface WorkerFixtures {
+  site: TestSite
+}
+
+export const test = base.extend<Fixtures, WorkerFixtures>({
+  site: [
+    // eslint-disable-next-line no-empty-pattern
+    async ({}, use) => {
+      const site = await startTestSite()
+      await use(site)
+      await site.close()
+    },
+    { scope: 'worker' },
+  ],
+  ze: async ({ site }, use) => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'ze-e2e-'))
+    const ze = new ZeApp(dataDir, site)
+    await ze.launch()
+    await use(ze)
+    await ze.app.close().catch(() => {})
+    rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  },
+})
+
+export { expect }

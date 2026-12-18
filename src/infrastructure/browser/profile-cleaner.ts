@@ -1,0 +1,60 @@
+import { existsSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { ID_PATTERN } from '@core/domain/backup'
+import type { PendingDeletions } from '../persistence/stores'
+import type { Logger } from '../platform/logger'
+import type { AccountSessions } from './account-sessions'
+
+/**
+ * Deletes the local login data of removed accounts.
+ *
+ * Chromium keeps an opened session's files locked until the app exits, so deletion is recorded
+ * first and the folder is removed either immediately (session never opened in this run) or at
+ * the next start, before any session is opened. The account id is never reused.
+ */
+export class ProfileCleaner {
+  constructor(private readonly deps: { browserDir: string; pending: PendingDeletions; sessions: AccountSessions; log: Logger }) {}
+
+  folderOf(accountId: string): string {
+    return join(this.deps.browserDir, 'Partitions', accountId)
+  }
+
+  /** Call at start-up before any account session is opened. */
+  async retryPending(): Promise<void> {
+    for (const accountId of await this.deps.pending.list()) {
+      if (this.removeFolder(accountId)) this.deps.pending.remove(accountId)
+      else this.deps.log.warn(`login data of a deleted account is still locked; retrying at next start (${accountId})`)
+    }
+  }
+
+  deleteAccountData(accountId: string): void {
+    if (!ID_PATTERN.test(accountId)) {
+      this.deps.log.error('refusing to delete login data: unexpected account id')
+      return
+    }
+    this.deps.pending.add(accountId)
+    const opened = this.deps.sessions.peek(accountId)
+    void (async () => {
+      if (opened) {
+        try {
+          await opened.clearStorageData()
+          await opened.clearCache()
+          await opened.clearAuthCache()
+        } catch (error) {
+          this.deps.log.warn('clearing login data failed; the folder is removed at next start', error)
+        }
+      }
+      if (!opened && this.removeFolder(accountId)) this.deps.pending.remove(accountId)
+    })()
+  }
+
+  private removeFolder(accountId: string): boolean {
+    const folder = this.folderOf(accountId)
+    try {
+      rmSync(folder, { recursive: true, force: true, maxRetries: 2, retryDelay: 100 })
+    } catch {
+      // Locked files: retried at the next start.
+    }
+    return !existsSync(folder)
+  }
+}

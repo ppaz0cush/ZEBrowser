@@ -1,0 +1,359 @@
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+import { app, dialog, Menu, session, shell, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { originOf } from '@core/domain/navigation'
+import { IPC_CHANNELS } from '@core/ipc/channels'
+import type { AppInfo, Notice } from '@core/ipc/contract'
+import { needsUiFocus, type ShortcutIntent } from '@core/shortcuts'
+import { WorkspaceError, WorkspaceService } from '@modules/workspace/workspace-service'
+import { AdblockService } from '@infra/adblock/adblock-service'
+import { BackupService } from '@infra/backup/backup-service'
+import { AccountSessions } from '@infra/browser/account-sessions'
+import { DownloadManager } from '@infra/browser/downloads'
+import { PermissionController } from '@infra/browser/permissions'
+import { ProfileCleaner } from '@infra/browser/profile-cleaner'
+import { ViewEngine } from '@infra/browser/view-engine'
+import { registerCommandServer, type CommandHandlers } from '@infra/ipc/command-server'
+import { StatePublisher } from '@infra/ipc/state-publisher'
+import { DatabaseError, openDatabase, type AppDatabase } from '@infra/persistence/database'
+import { MetaStore, PendingDeletions, PermissionStore } from '@infra/persistence/stores'
+import { loadWorkspace, SqliteWorkspaceRepository } from '@infra/persistence/workspace-repository'
+import { prepareDataPaths, resolveDataRoot, type DataPaths } from '@infra/platform/data-paths'
+import { createLogger, type Logger } from '@infra/platform/logger'
+import { registerAppScheme, serveUi, UI_ORIGIN } from './app-protocol'
+import { captureWindowState, createMainWindow, titleBarOverlay, windowBackground, type WindowState } from './main-window'
+
+/** Set by `electron-vite dev`: the UI is served by the Vite dev server instead of app://ui. */
+const DEV_RENDERER_URL = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL
+/** Automated tests: keep hidden or occluded windows fully active. */
+const TEST_MODE = process.env.ZE_TEST === '1'
+const SAVE_DELAY_MS = 400
+const SLEEP_CHECK_MS = 60_000
+
+const newId = (prefix: string) => `${prefix}-${randomUUID()}`
+
+function fail(title: string, message: string): void {
+  dialog.showErrorBox(title, message)
+  app.exit(1)
+}
+
+/** Paths and single-instance lock must be settled before Chromium touches any storage. */
+function preparePaths(): DataPaths | null {
+  try {
+    const { root, profile } = resolveDataRoot({
+      argv: process.argv,
+      env: process.env,
+      isPackaged: app.isPackaged,
+      exePath: process.execPath,
+      appPath: app.getAppPath(),
+    })
+    const paths = prepareDataPaths(root, profile)
+    app.setPath('userData', paths.browser)
+    app.setPath('sessionData', paths.browser)
+    app.setPath('crashDumps', join(paths.root, 'crash-dumps'))
+    app.setAppLogsPath(paths.logs)
+    return paths
+  } catch (error) {
+    fail('ZE Browser', error instanceof Error ? error.message : String(error))
+    return null
+  }
+}
+
+registerAppScheme()
+if (process.platform === 'win32') app.setAppUserModelId('ZE Browser')
+if (TEST_MODE) {
+  app.commandLine.appendSwitch('disable-renderer-backgrounding')
+  app.commandLine.appendSwitch('disable-background-timer-throttling')
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+}
+
+const paths = preparePaths()
+if (paths) {
+  // The lock lives in the data folder: two copies of the portable app in different folders run
+  // independently, but the same data folder is never opened twice.
+  if (!app.requestSingleInstanceLock()) app.quit()
+  else void start(paths)
+}
+
+async function start(paths: DataPaths): Promise<void> {
+  const log = createLogger(paths.logs, { console: !app.isPackaged })
+  log.info(`ZE Browser ${app.getVersion()} starting (${paths.profile} data folder, Electron ${process.versions.electron})`)
+  app.on('web-contents-created', (_event, contents) => contents.on('will-attach-webview', (event) => event.preventDefault()))
+  await app.whenReady()
+  Menu.setApplicationMenu(null)
+  // The UI (default session) needs no website permissions except writing to the clipboard.
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) =>
+    callback(permission === 'clipboard-sanitized-write'),
+  )
+  session.defaultSession.setPermissionCheckHandler((_contents, permission) => permission === 'clipboard-sanitized-write')
+  if (!DEV_RENDERER_URL) serveUi(join(import.meta.dirname, '../renderer'))
+
+  let db: AppDatabase
+  try {
+    db = await openDatabase(paths.database, { backupsDir: paths.backups, log: (message) => log.info(message) })
+  } catch (error) {
+    log.error('database could not be opened', error)
+    const message = error instanceof DatabaseError ? error.message : 'The settings database could not be opened.'
+    fail('ZE Browser could not start', `${message}\n\nNothing was changed. Data folder:\n${paths.root}`)
+    return
+  }
+
+  try {
+    await run(paths, db, log)
+  } catch (error) {
+    log.error('start-up failed', error)
+    db.close()
+    fail('ZE Browser could not start', `${error instanceof Error ? error.message : String(error)}\n\nDetails: ${paths.logs}`)
+  }
+}
+
+async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void> {
+  const sessions = new AccountSessions()
+  const cleaner = new ProfileCleaner({ browserDir: paths.browser, pending: new PendingDeletions(db), sessions, log })
+  await cleaner.retryPending()
+
+  const record = await loadWorkspace(db)
+  const permissionStore = await PermissionStore.load(db)
+  const meta = new MetaStore(db)
+  const window = createMainWindow({
+    preload: join(import.meta.dirname, '../preload/index.cjs'),
+    theme: record.settings.theme,
+    state: await meta.getJson<WindowState>('windowState'),
+    devTools: !app.isPackaged,
+  })
+  const ui: WebContents = window.webContents
+
+  let publisher: StatePublisher | null = null
+  let workspace: WorkspaceService | null = null
+  const changed = () => publisher?.schedule()
+  const notify = (notice: Notice) => {
+    if (!ui.isDestroyed()) ui.send(IPC_CHANNELS.notice, notice)
+  }
+  const sendIntent = (intent: ShortcutIntent) => {
+    if (ui.isDestroyed()) return
+    if (needsUiFocus(intent)) ui.focus()
+    ui.send(IPC_CHANNELS.intent, intent)
+  }
+
+  const permissions = new PermissionController({
+    store: permissionStore,
+    log,
+    newPromptId: () => newId('prompt'),
+    beforeRemember: () => workspace?.saveIfDirty(),
+    onChange: changed,
+  })
+  const downloads = new DownloadManager({
+    downloadsDir: () => app.getPath('downloads'),
+    newId: () => newId('dl'),
+    onChange: changed,
+    notify,
+    log,
+  })
+  const adblock = new AdblockService({
+    cacheDir: paths.adblock,
+    log,
+    onChange: changed,
+    onBlocked: () => workspace?.addBlocked(1),
+    // Automated tests use a tiny local filter list instead of downloading the real ones.
+    listUrls: TEST_MODE && process.env.ZE_ADBLOCK_LISTS ? process.env.ZE_ADBLOCK_LISTS.split(',') : undefined,
+  })
+  sessions.use((ses, accountId) => permissions.configure(ses, accountId))
+  sessions.use((ses, accountId) => downloads.configure(ses, accountId))
+  sessions.use((ses) => adblock.configure(ses))
+
+  const engine = new ViewEngine({
+    window,
+    sessions,
+    log,
+    newTabId: () => newId('tab'),
+    allowDevTools: !app.isPackaged,
+    deleteAccountData: (accountId) => {
+      permissions.forgetAccount(accountId)
+      cleaner.deleteAccountData(accountId)
+    },
+    isDownloading: (accountId) => downloads.isDownloading(accountId),
+    isCapturing: (accountId) => permissions.isCapturing(accountId),
+    pageReset: (id) => permissions.pageReset(id),
+    pageGone: (id) => permissions.dropForPage(id),
+    askExternal: (contents, accountId, url) =>
+      permissions.askExternal(contents, accountId, originOf(contents.getURL()), url, (allow) => {
+        if (allow) void shell.openExternal(url)
+      }),
+    onIntent: sendIntent,
+    onChange: changed,
+  })
+
+  const service = new WorkspaceService({
+    initial: record,
+    engine,
+    repository: new SqliteWorkspaceRepository(db),
+    clock: { now: () => Date.now() },
+    newId: (prefix) => newId(prefix),
+  })
+  workspace = service
+  engine.setEvents(service)
+  const backups = new BackupService({ window, workspace: service, backupsDir: paths.backups, newToken: () => newId('import'), log })
+
+  const appInfo: AppInfo = {
+    version: app.getVersion(),
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
+    dataDir: paths.root,
+    portable: paths.profile === 'portable',
+  }
+  const statePublisher = new StatePublisher(
+    () => (ui.isDestroyed() ? null : ui),
+    (includeConfig) => ({
+      configRevision: service.getConfigRevision(),
+      config: includeConfig ? service.getConfig() : undefined,
+      runtime: service.getRuntime(),
+      downloads: downloads.list(),
+      prompts: permissions.list(),
+      permissions: permissionStore.list(),
+      find: engine.getFind(),
+      zoomPercent: engine.zoomPercent(),
+      fullscreen: !window.isDestroyed() && window.isFullScreen(),
+      adblock: adblock.state(),
+      app: appInfo,
+    }),
+    () => service.getConfigRevision(),
+  )
+  publisher = statePublisher
+
+  let saveTimer: NodeJS.Timeout | null = null
+  const save = () => {
+    if (saveTimer) clearTimeout(saveTimer)
+    saveTimer = null
+    try {
+      service.saveIfDirty()
+    } catch (error) {
+      log.error('saving the workspace failed', error)
+      notify({ message: 'Your latest changes could not be saved. Details are in the log file.', tone: 'error' })
+    }
+  }
+  service.onChange((change) => {
+    statePublisher.schedule()
+    if ((change.persist || change.config) && !saveTimer) saveTimer = setTimeout(save, SAVE_DELAY_MS)
+  })
+  service.onSettingsChanged((settings, previous) => {
+    if (settings.theme !== previous.theme && !window.isDestroyed()) {
+      window.setTitleBarOverlay(titleBarOverlay(settings.theme))
+      window.setBackgroundColor(windowBackground(settings.theme))
+    }
+    if (settings.adblock !== previous.adblock) adblock.setEnabled(settings.adblock)
+  })
+  adblock.setEnabled(record.settings.adblock)
+
+  const uiOrigin = DEV_RENDERER_URL ? new URL(DEV_RENDERER_URL).origin : UI_ORIGIN
+  const isTrustedSender = (event: IpcMainInvokeEvent) => {
+    const frame = event.senderFrame
+    return event.sender === ui && frame !== null && frame === ui.mainFrame && frame.url.startsWith(`${uiOrigin}/`)
+  }
+  const handlers: CommandHandlers = {
+    'state:get': () => statePublisher.full(),
+    'account:select': ({ accountId }) => service.selectAccount(accountId),
+    'account:add': ({ draft }) => ({ accountId: service.addAccount(draft) }),
+    'account:update': ({ accountId, patch }) => service.updateAccount(accountId, patch),
+    'account:delete': ({ accountId }) => service.deleteAccount(accountId),
+    'account:move': ({ accountId, delta }) => service.moveAccount(accountId, delta),
+    'account:moveToGroup': ({ accountId, groupId }) => service.moveAccountToGroup(accountId, groupId),
+    'account:sleep': ({ accountId }) => service.sleepAccount(accountId),
+    'account:sleepAllBackground': () => service.sleepAllBackground(),
+    'account:markRead': ({ accountId }) => service.markRead(accountId),
+    'group:add': ({ name }) => ({ groupId: service.addGroup(name) }),
+    'group:rename': ({ groupId, name }) => service.renameGroup(groupId, name),
+    'group:toggle': ({ groupId }) => service.toggleGroup(groupId),
+    'group:move': ({ groupId, delta }) => service.moveGroup(groupId, delta),
+    'group:delete': ({ groupId, mode }) => service.deleteGroup(groupId, mode),
+    'settings:update': ({ patch }) => service.updateSettings(patch),
+    'tab:select': ({ accountId, tabId }) => service.selectTab(accountId, tabId),
+    'tab:open': ({ accountId, url, background }) => void service.openTab(accountId, url, { background }),
+    'tab:close': ({ accountId, tabId }) => service.closeTab(accountId, tabId),
+    'tab:reopen': ({ accountId }) => service.reopenClosedTab(accountId),
+    'tab:navigate': ({ accountId, tabId, input }) => service.navigate(accountId, tabId, input),
+    'tab:back': ({ accountId, tabId }) => service.goBack(accountId, tabId),
+    'tab:forward': ({ accountId, tabId }) => service.goForward(accountId, tabId),
+    'tab:reload': ({ accountId, tabId }) => service.reload(accountId, tabId),
+    'tab:stop': ({ accountId, tabId }) => service.stop(accountId, tabId),
+    'tab:home': ({ accountId, tabId }) => service.goHome(accountId, tabId),
+    'view:layout': ({ bounds, overlay }) => engine.setLayout(bounds, overlay),
+    'view:focusPage': () => engine.focusShownPage(),
+    'find:query': ({ text, forward, findNext }) => engine.findInPage(text, forward, findNext),
+    'find:stop': () => engine.stopFind(),
+    'zoom:change': ({ action }) => engine.zoomShown(action),
+    'window:toggleFullscreen': () => window.setFullScreen(!window.isFullScreen()),
+    'prompt:respond': ({ promptId, allow, remember }) => permissions.respond(promptId, allow, remember),
+    'permissions:revoke': ({ accountId, origin, permission }) => {
+      permissionStore.revoke(accountId, origin, permission)
+      changed()
+    },
+    'download:open': ({ downloadId }) => downloads.open(downloadId),
+    'download:showInFolder': ({ downloadId }) => downloads.showInFolder(downloadId),
+    'download:cancel': ({ downloadId }) => downloads.cancel(downloadId),
+    'download:clear': () => downloads.clear(),
+    'backup:export': () => backups.exportToFile(),
+    'backup:chooseImport': () => backups.chooseImport(),
+    'backup:applyImport': ({ token }) => backups.applyImport(token),
+    'adblock:update': () => adblock.update(),
+    'app:openDataFolder': async () => {
+      await shell.openPath(paths.root)
+    },
+  }
+  registerCommandServer({ isTrustedSender, handlers, isUserError: (error): error is Error => error instanceof WorkspaceError, log })
+
+  window.on('enter-full-screen', changed)
+  window.on('leave-full-screen', changed)
+  const saveWindowState = () => {
+    if (!window.isDestroyed() && db.sqlite.isOpen) meta.setJson('windowState', captureWindowState(window))
+  }
+  window.on('close', saveWindowState)
+  window.once('ready-to-show', () => window.show())
+  ui.on('render-process-gone', (_event, details) => {
+    log.error(`the app window's renderer ended (${details.reason}); reloading`)
+    if (!window.isDestroyed()) window.reload()
+  })
+  app.on('second-instance', () => {
+    if (window.isDestroyed()) return
+    if (window.isMinimized()) window.restore()
+    window.show()
+    window.focus()
+  })
+
+  await window.loadURL(DEV_RENDERER_URL ?? `${UI_ORIGIN}/index.html`)
+  service.start()
+  log.info('ui-ready')
+
+  const sleepTimer = setInterval(() => {
+    const slept = service.sleepIdleAccounts()
+    if (slept.length > 0) log.info(`put ${slept.length} idle account(s) to sleep`)
+  }, SLEEP_CHECK_MS)
+
+  let closing = false
+  const shutdown = async () => {
+    clearInterval(sleepTimer)
+    statePublisher.dispose()
+    saveWindowState()
+    save()
+    try {
+      await Promise.race([sessions.flushAll(), new Promise((resolve) => setTimeout(resolve, 3000))])
+    } catch (error) {
+      log.warn('flushing website data failed', error)
+    }
+    db.close()
+    log.info('ZE Browser closed')
+  }
+  app.on('before-quit', (event) => {
+    if (closing) return
+    closing = true
+    event.preventDefault()
+    void shutdown().finally(() => app.quit())
+  })
+  // Windows shutdown, restart or sign-out: save synchronously while the process is still alive.
+  window.on('session-end', () => {
+    saveWindowState()
+    save()
+    db.close()
+  })
+  app.on('window-all-closed', () => app.quit())
+}
