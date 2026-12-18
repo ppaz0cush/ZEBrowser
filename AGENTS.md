@@ -134,7 +134,9 @@ personal paths, account names or credentials.
 
 - Set `OPENSPEC_TELEMETRY=0` (the project sends no usage data anywhere).
 - CLI: `npx @fission-ai/openspec@2.4.1 <command>` (`list`, `list --specs`, `show`, `validate --strict`,
-  `new change`, `archive`). Workflow skills for agents are in `.agents/skills/` (also `.claude/`, `.kiro/`).
+  `new change`, `archive`). Workflow skills for agents are in `.agents/skills/`; `.claude/skills/` and
+  `.kiro/skills/` are links to them. Git on Windows (`core.symlinks=false`) checks those links out as
+  small text files: run `npx @fission-ai/openspec@2.4.1 update` once in such a checkout to repair them.
 - Current behaviour lives in `openspec/specs/<capability>/spec.md` (requirements with testable scenarios).
 - Use a change (`openspec/changes/<verb-noun>/`: proposal with issue numbers, design if needed,
   tasks, spec deltas) for new behaviour, behaviour changes, architecture or data-format changes.
