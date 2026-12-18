@@ -56,6 +56,8 @@ export interface PermissionControllerDeps {
   newPromptId: () => string
   /** Persists accounts before a decision referencing them is stored. */
   beforeRemember: () => void
+  /** The user's notification preferences (app-wide switch and the account's setting). */
+  allowsNotifications: (accountId: string) => boolean
   onChange: () => void
 }
 
@@ -83,6 +85,8 @@ export class PermissionController {
       }
       const describe = ASKABLE[permission]
       if (!describe || !origin.startsWith('http')) return callback(false)
+      // Pop-ups switched off by the user: denied without asking.
+      if (permission === 'notifications' && !this.deps.allowsNotifications(accountId)) return callback(false)
       const mediaTypes = 'mediaTypes' in details && Array.isArray(details.mediaTypes) ? (details.mediaTypes as string[]) : []
       const remembered = this.deps.store.get(accountId, origin, permission)
       const decide = (allow: boolean) => {
@@ -105,6 +109,8 @@ export class PermissionController {
     ses.setPermissionCheckHandler((_contents, permission, requestingOrigin) => {
       if (ALWAYS_ALLOWED.has(permission)) return true
       if (!ASKABLE[permission]) return false
+      // Also consulted when a page shows a notification, so earlier permission no longer applies.
+      if (permission === 'notifications' && !this.deps.allowsNotifications(accountId)) return false
       return this.deps.store.get(accountId, originOf(requestingOrigin), permission) === true
     })
     ses.setDevicePermissionHandler(() => false)

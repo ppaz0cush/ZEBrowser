@@ -139,7 +139,7 @@ export function AccountForm({ initial, accountId, submitLabel, onSubmit, onCance
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Show unread badge</SelectItem>
+                <SelectItem value="all">Badge and pop-ups</SelectItem>
                 <SelectItem value="badge-only">Badge only, no pop-ups</SelectItem>
                 <SelectItem value="off">Off</SelectItem>
               </SelectContent>

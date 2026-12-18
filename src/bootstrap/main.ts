@@ -154,6 +154,7 @@ async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void
     log,
     newPromptId: () => newId('prompt'),
     beforeRemember: () => workspace?.saveIfDirty(),
+    allowsNotifications: (accountId) => workspace?.allowsNotificationPopups(accountId) ?? false,
     onChange: changed,
   })
   const downloads = new DownloadManager({

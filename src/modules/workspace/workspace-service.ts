@@ -150,6 +150,11 @@ export class WorkspaceService implements EngineEvents {
     }
   }
 
+  /** Website pop-up notifications: on in the app settings and "Badge and pop-ups" for the account. */
+  allowsNotificationPopups(accountId: AccountId): boolean {
+    return this.settings.notifications && this.getAccount(accountId)?.notifications === 'all'
+  }
+
   getAccount(accountId: AccountId): Account | undefined {
     return this.accounts.find((account) => account.id === accountId)
   }
