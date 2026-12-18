@@ -4,14 +4,26 @@ This file is the permanent, provider-independent instruction set for any AI codi
 (GitHub Copilot CLI, Claude Code, Codex, Kiro, …) or human working on ZE Browser. The owner
 gives short instructions; you are responsible for retrieving all context described here.
 
-## 1. Read first (every session)
+## 1. Start of every session (mandatory)
 
-1. This file, in full.
-2. [REQUIREMENTS.md](REQUIREMENTS.md) — mandatory product-wide requirements, in full.
-3. [PRODUCT.md](PRODUCT.md) — vision, scope and **owner decisions** (they override references).
-4. [ARCHITECTURE.md](ARCHITECTURE.md) — approved decisions vs. proposals.
-5. The assigned GitHub Issues (including comments, dependencies and sub-issues) and any linked
-   OpenSpec change in `openspec/changes/`.
+1. Read this file in full.
+2. Read [PRODUCT.md](PRODUCT.md) in full — vision, scope and **owner decisions** (they override
+   references and generic briefs).
+3. Read [REQUIREMENTS.md](REQUIREMENTS.md) in full — mandatory product-wide requirements.
+4. Read the architecture overview [ARCHITECTURE.md](ARCHITECTURE.md) (layers, contracts, where
+   things are) and skim the relevant [decision records](docs/decisions/).
+5. Review the Definition of Done (section 10).
+6. Read [docs/development/HANDOFF.md](docs/development/HANDOFF.md) and inspect unfinished work:
+   `git status`, `git log --oneline -15`, open branches/PRs, project items *In Progress*, progress
+   notes in issue comments.
+7. Retrieve the assigned issues with `gh` (section 6), including comments and dependencies.
+8. Read the relevant specs in `openspec/specs/` and open changes in `openspec/changes/`.
+9. Investigate the affected code and its tests before changing anything.
+10. Check relevant decisions and history (`docs/decisions/`, `git log -- <path>`, CHANGELOG).
+11. Do an impact analysis: which modules, data formats, tests and documents are affected.
+
+Global requirements always apply; feature documentation is read selectively. Never rely on
+memory of previous conversations — everything needed is in the repository and on GitHub.
 
 ## 2. Where things live (single backlog)
 
@@ -120,15 +132,68 @@ personal paths, account names or credentials.
 
 ## 8. OpenSpec
 
-- Set `OPENSPEC_TELEMETRY=0` (the project does not send usage data anywhere).
-- CLI: `npx @fission-ai/openspec@2.4.1 <command>` (`list`, `show`, `validate`, `archive`).
-- One change per deliverable: `openspec/changes/<verb-noun>/` with `proposal.md` (why/what, links to
-  issues), `design.md` (only when needed), `tasks.md` (checklist), and spec deltas under `specs/`.
-- Validate before implementation; archive after the owner accepted the work.
+- Set `OPENSPEC_TELEMETRY=0` (the project sends no usage data anywhere).
+- CLI: `npx @fission-ai/openspec@2.4.1 <command>` (`list`, `list --specs`, `show`, `validate --strict`,
+  `new change`, `archive`). Workflow skills for agents are in `.agents/skills/` (also `.claude/`, `.kiro/`).
+- Current behaviour lives in `openspec/specs/<capability>/spec.md` (requirements with testable scenarios).
+- Use a change (`openspec/changes/<verb-noun>/`: proposal with issue numbers, design if needed,
+  tasks, spec deltas) for new behaviour, behaviour changes, architecture or data-format changes.
+  Trivial fixes that keep behaviour need no change, only a regression test.
+- `openspec validate --strict` before implementing and before archiving.
+- Archive a change when it is **implemented and verified** so the specs describe the actual
+  behaviour; owner acceptance is tracked separately in GitHub (Waiting for Owner → Done).
+  Never archive unfinished work. If OpenSpec is unavailable, keep the same structure in Markdown.
 
-## 9. Environment notes
+## 9. Environment and commands
 
-- Target platform is Windows; run Node/npm/Electron with **Windows-native** Node.js. Do not mix
-  Linux and Windows `node_modules`.
-- Tests must never use real website accounts or credentials; use local test pages.
+- The app is a Windows program. Run Node.js/npm/Electron with **Windows-native Node.js 24+**.
+  From WSL use the wrapper: `scripts/win-npm.sh run <script>`. Never run Linux `npm install` in
+  this folder (no mixed `node_modules`). Git, `gh` and OpenSpec work from WSL or Windows.
+- npm 11 blocks dependency install scripts unless approved in `package.json` → `allowScripts`
+  (`npm install-scripts approve <pkg>`). Electron downloads its binary on demand:
+  `node node_modules/electron/install.js` (done by `npm run setup`).
+
+| Command | Purpose |
+|---|---|
+| `npm run setup` | Install locked dependencies + Electron runtime |
+| `npm run dev` | Desktop app with hot reload (data in `.local/dev-data`) |
+| `npm run dev:ui` | UI only, in a browser, with synthetic accounts (mock mode) |
+| `npm run verify` | Formatting, lint + boundaries, types, unit, integration, e2e, UI tests (must pass before every commit) |
+| `npm run test` / `test:integration` / `test:e2e` / `test:security` / `test:ui` | Individual suites |
+| `npm run test:performance` | Benchmark with 30 synthetic accounts → `docs/benchmarks/` |
+| `npm run capture:desktop` | Screenshots of the real app → `docs/screenshots/desktop-*.png` |
+| `npm run package -- --smoke-test` | Portable folder + ZIP in `release/`, smoke-tested |
+| `npm run db:generate -- --name <change>` | New SQL migration from `schema.ts` (see docs/architecture/persistence.md) |
+| `Build-Portable.bat` | One-click build for the owner |
+
+## 10. Definition of Done
+
+A change is engineering-complete only when:
+- the expected behaviour is implemented and the acceptance criteria were evaluated;
+- relevant automated tests exist and pass (`npm run verify`), including a regression test for every bug;
+- integration with the real desktop app is verified (end-to-end test or documented manual check);
+- global requirements, data compatibility (migrations, backup format, fixtures) and security were considered;
+- documentation reflects the actual behaviour (specs, ARCHITECTURE, README, CHANGELOG `[Unreleased]`);
+- limitations are reported in the issue; GitHub status is accurate; the project still builds.
+
+Compilation alone is not done. A mock is not a feature. A documented feature is not an implemented
+feature. A test that has not been run has not passed.
+
+## 11. Architecture and testing rules (summary)
+
+- Layers and allowed dependencies are enforced by `.dependency-cruiser.cjs` (see ARCHITECTURE.md):
+  `core` is pure; `modules` are platform-independent and talk to Electron/SQLite only through ports;
+  `infrastructure` implements ports; `bootstrap` wires everything; `renderer` uses only `window.ze`.
+- Every UI→main message is declared and validated in `src/core/ipc/contract.ts`.
+- Database changes: edit `schema.ts`, generate a migration, never edit released migrations, add a
+  historical fixture (`tests/fixtures/database/`) for every released schema.
+- Tests use synthetic data and the local test site only — never real websites or accounts. Do not
+  weaken or delete tests to make them pass; prefer observable behaviour over mocked internals.
 - Keep the repository free of personal data and of reference-application code or assets.
+
+## 12. Branches, commits and releases
+
+- Work on `develop` or a feature branch; never push to `main` without owner review (pull request).
+- Small commits referencing issues (`Refs #12`); include the Co-authored-by trailer of the agent if any.
+- Keep [docs/development/HANDOFF.md](docs/development/HANDOFF.md) current at checkpoints.
+- Never mark anything accepted, done or released on the owner's behalf.

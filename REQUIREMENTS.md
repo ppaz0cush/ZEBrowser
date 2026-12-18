@@ -10,6 +10,9 @@ owner decision recorded in [PRODUCT.md](PRODUCT.md).
    to the application by default and survives upgrades.
 4. A clean checkout builds with one documented command; builds are reproducible from the lockfile.
 5. No paid services. Builds may be unsigned.
+5a. The portable app needs no Node.js or development tools to run; test infrastructure, sample
+    data and the development server are never part of the package.
+5b. Development, automated-test and personal data use separate folders; builds never touch personal data.
 
 ## Accounts and sessions
 6. Every account has its own isolated, persistent browser session (cookies, storage, cache);
@@ -29,10 +32,14 @@ owner decision recorded in [PRODUCT.md](PRODUCT.md).
 15. Web content runs sandboxed with context isolation; web pages never get Node.js access.
 16. Website permissions (camera, microphone, notifications, location…) are asked, never silently granted.
 17. Ad blocking is a single global setting; there are no per-account, per-tab or per-site rules.
+17a. No browser identity spoofing or detection-evasion features (default user agent; see issue #64).
+17b. Links to other applications (mailto:, tel:, app links) open only after confirmation; protocols
+     known to be dangerous are refused.
 
 ## Data and compatibility
 18. Configuration is versioned; newer versions migrate older configuration automatically and
-    keep a backup of the previous file.
+    keep a backup of the previous file; a failed migration changes nothing, and data written by a
+    newer version is never modified or reset.
 19. Exports contain configuration only (groups, accounts, names, ordering, icons, avatars,
     preferences) — never cookies, sessions, passwords or history.
 20. Imports are validated and previewed; replacing the configuration requires confirmation and
@@ -54,3 +61,4 @@ owner decision recorded in [PRODUCT.md](PRODUCT.md).
 29. The UI depends on typed service contracts, not on Electron or storage APIs directly.
 30. Every feature is verified by automated tests where practical; tests never use real website accounts.
 31. The project must stay workable for any AI coding agent; follow [AGENTS.md](AGENTS.md).
+32. The build and the application never depend on the temporary reference repositories.
