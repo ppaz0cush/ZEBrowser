@@ -116,13 +116,18 @@ test('notification pop-ups follow the account setting and the app-wide switch', 
   await ze.ui.keyboard.press('Control+,')
   await ze.ui.getByTestId('settings-page').getByRole('button', { name: 'Notifications' }).click()
   const accountSetting = ze.ui.getByRole('combobox', { name: 'Notifications for Account A' })
-  await accountSetting.click()
-  await ze.ui.getByRole('option', { name: 'Badge only, no pop-ups' }).click()
+  // Waits until the previous list has closed: a click during its closing animation is lost.
+  const choose = async (label: string) => {
+    await expect(ze.ui.getByRole('listbox')).toBeHidden()
+    await accountSetting.click()
+    await ze.ui.getByRole('option', { name: label }).click()
+    await expect(accountSetting).toHaveText(label)
+  }
+  await choose('Badge only, no pop-ups')
   // The website loses the permission it was given while pop-ups are off for the account.
   await expect.poll(permission).toBe('denied')
 
-  await accountSetting.click()
-  await ze.ui.getByRole('option', { name: 'Badge and pop-ups' }).click()
+  await choose('Badge and pop-ups')
   await expect.poll(permission).toBe('granted')
   await ze.ui.getByRole('switch', { name: 'Show notifications from websites' }).click()
   await expect.poll(permission).toBe('denied')
