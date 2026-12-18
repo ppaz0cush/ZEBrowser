@@ -23,21 +23,42 @@ export function windowBackground(theme: ThemePreference): string {
   return TITLE_BAR[theme].background
 }
 
-/** Saved bounds if they are still on a connected screen; otherwise a centred default size. */
-function initialBounds(state: WindowState | null): Partial<Rectangle> {
-  if (state) {
-    const visible = screen.getAllDisplays().some((display) => {
-      const area = display.workArea
-      const overlapX = Math.min(area.x + area.width, state.bounds.x + state.bounds.width) - Math.max(area.x, state.bounds.x)
-      const overlapY = Math.min(area.y + area.height, state.bounds.y + state.bounds.height) - Math.max(area.y, state.bounds.y)
-      return overlapX >= 120 && overlapY >= 80
-    })
-    if (visible) return state.bounds
-  }
+/** Saved bounds if they are still visible on a connected screen. */
+function visibleSavedBounds(state: WindowState | null): Rectangle | null {
+  if (!state) return null
+  const visible = screen.getAllDisplays().some((display) => {
+    const area = display.workArea
+    const overlapX = Math.min(area.x + area.width, state.bounds.x + state.bounds.width) - Math.max(area.x, state.bounds.x)
+    const overlapY = Math.min(area.y + area.height, state.bounds.y + state.bounds.height) - Math.max(area.y, state.bounds.y)
+    return overlapX >= 120 && overlapY >= 80
+  })
+  return visible ? state.bounds : null
+}
+
+function defaultSize(): { width: number; height: number } {
   const area = screen.getPrimaryDisplay().workArea
-  const width = Math.min(1440, Math.round(area.width * 0.9))
-  const height = Math.min(900, Math.round(area.height * 0.9))
-  return { width, height }
+  return { width: Math.min(1440, Math.round(area.width * 0.9)), height: Math.min(900, Math.round(area.height * 0.9)) }
+}
+
+/**
+ * Restores saved bounds exactly. With fractional display scaling (for example 110%), Windows
+ * rounds DIP sizes so setBounds(size) can produce a window 1-2 px larger; restoring naively makes
+ * the window creep a little on every restart. Each dimension is therefore requested with the
+ * small adjustment that lands closest to the saved size (measured while the window is hidden).
+ */
+function restoreBounds(window: BrowserWindow, bounds: Rectangle): void {
+  let width = { adjust: 0, error: Number.POSITIVE_INFINITY }
+  let height = { adjust: 0, error: Number.POSITIVE_INFINITY }
+  for (const shrink of [0, 1, 2, 3, -1]) {
+    window.setBounds({ ...bounds, width: bounds.width - shrink, height: bounds.height - shrink })
+    const actual = window.getNormalBounds()
+    const widthError = Math.abs(actual.width - bounds.width)
+    const heightError = Math.abs(actual.height - bounds.height)
+    if (widthError < width.error) width = { adjust: shrink, error: widthError }
+    if (heightError < height.error) height = { adjust: shrink, error: heightError }
+    if (width.error === 0 && height.error === 0) break
+  }
+  window.setBounds({ ...bounds, width: bounds.width - width.adjust, height: bounds.height - height.adjust })
 }
 
 export function createMainWindow(options: {
@@ -46,8 +67,9 @@ export function createMainWindow(options: {
   state: WindowState | null
   devTools: boolean
 }): BrowserWindow {
+  const saved = visibleSavedBounds(options.state)
   const window = new BrowserWindow({
-    ...initialBounds(options.state),
+    ...defaultSize(),
     minWidth: 720,
     minHeight: 480,
     show: false,
@@ -68,7 +90,8 @@ export function createMainWindow(options: {
       backgroundThrottling: false,
     },
   })
-  if (options.state?.maximized) window.maximize()
+  if (saved) restoreBounds(window, saved)
+  if (saved && options.state?.maximized) window.maximize()
   const contents = window.webContents
   contents.setWindowOpenHandler(() => ({ action: 'deny' }))
   contents.on('will-navigate', (event) => event.preventDefault())

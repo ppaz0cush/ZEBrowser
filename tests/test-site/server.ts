@@ -56,6 +56,7 @@ const LINKS_PAGE = (query: string) =>
 <button id="open-tab" onclick="window.open('/account${query}${query ? '&' : '?'}from=open')">window.open (new tab)</button><br>
 <button id="open-popup" onclick="window.open('/popup${query}','signin','width=480,height=560')">Sign-in popup</button><br>
 <a id="mailto" href="mailto:someone@example.invalid">mailto link</a><br>
+<a id="plain" href="/account${query}${query ? '&' : '?'}from=ctrl">plain link (Ctrl+click opens a background tab)</a><br>
 <a id="custom-protocol" href="ze-test-app://open">custom app link</a><br>
 <p>Popup result: <b id="popup-result">-</b></p>
 <script>window.addEventListener('message',e=>{if(e.origin===location.origin)document.getElementById('popup-result').textContent=e.data})</script>`,
@@ -205,6 +206,15 @@ for (let i = 0; i < 3000; i++) { const li = document.createElement('li'); li.tex
 let n = 0; setInterval(() => { n = (n + 1) % 9; document.title = '(' + n + ') Feed' }, 1000)
 document.body.dataset.ready = '1'
 </script>`,
+        ),
+      )
+    case '/fullscreen':
+      return send(
+        response,
+        200,
+        page(
+          'Fullscreen',
+          '<h1>Video</h1><div id="player" style="width:320px;height:180px;background:#123">player</div><button id="enter" onclick="player.requestFullscreen()">Full screen</button><p id="state">normal</p><script>document.addEventListener("fullscreenchange",()=>state.textContent=document.fullscreenElement?"fullscreen":"normal")</script>',
         ),
       )
     case '/ads':
