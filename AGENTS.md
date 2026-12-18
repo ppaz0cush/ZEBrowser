@@ -48,7 +48,15 @@ Status rules:
   **Waiting for Owner** when acceptance or a decision is needed.
 - Only the owner accepts: **Done** requires owner acceptance (Verification Status = Accepted).
 - **Released** only after the work is in a published GitHub Release; also set Released Version.
-- Closing an issue does not mean released. Project automation may move closed items to Done.
+- Closing an issue does not mean released. The built-in "Item closed" and "Pull request merged"
+  project workflows are disabled on purpose; set Status explicitly.
+- Items with an **empty Status** are new owner submissions: triage them (labels, Module, Priority
+  proposal, milestone, Audience, dependencies) and set Status Idea, Backlog or Waiting for Owner.
+- Removed functionality keeps Status Released and gets the label `retired`.
+
+Project views: **⭐ Product Dashboard** (owner; excludes Released, Cancelled and Audience =
+Engineering), Engineering Board, Ready for Development, Dependencies and Blockers (`is:blocked`),
+Bugs and Regression, Roadmap (by milestone), Verification, Released Features, All Items.
 
 ## 4. Mandatory workflow
 
