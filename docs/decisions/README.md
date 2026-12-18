@@ -1,0 +1,63 @@
+# Architecture decision records
+
+Short records of significant technical decisions: why they were made, what was rejected and when
+to look at them again. Product decisions by the owner are in [PRODUCT.md](../../PRODUCT.md);
+mandatory rules in [REQUIREMENTS.md](../../REQUIREMENTS.md); the overview in
+[ARCHITECTURE.md](../../ARCHITECTURE.md).
+
+| # | Decision | Status |
+|---|---|---|
+| [0001](0001-electron-views-and-account-partitions.md) | Electron; one `WebContentsView` per tab; one persistent partition per account | Accepted |
+| [0002](0002-layered-modular-monolith.md) | Layered modular monolith with enforced boundaries | Accepted |
+| [0003](0003-main-process-source-of-truth.md) | Main process is the single source of truth; typed, validated IPC contract; browser mock mode | Accepted |
+| [0004](0004-sqlite-with-node-sqlite-and-drizzle.md) | SQLite via `node:sqlite`, Drizzle schema and migrations, own migration runner | Accepted (supersedes the JSON-file plan) |
+| [0005](0005-portable-data-layout.md) | Portable data layout, single-instance lock per data folder, separate profiles, cookie encryption | Accepted |
+| [0006](0006-global-adblock-ghostery-engine.md) | Global adblock with Ghostery's core engine, network requests only | Accepted (supersedes the adblocker-electron plan) |
+| [0007](0007-native-views-above-ui.md) | Native page views above the UI: hide under menus, native tooltips, bars | Accepted |
+| [0008](0008-default-user-agent.md) | Default Electron user agent, no identity masking | Accepted — pending owner review ([#64]) |
+| [0009](0009-typescript-and-linting.md) | TypeScript 6, ESLint + typescript-eslint, Prettier, dependency-cruiser | Accepted |
+| [0010](0010-test-strategy.md) | Test strategy: real app, local test site, synthetic data | Accepted |
+| [0011](0011-portable-packaging.md) | electron-builder "dir" + own portable assembly + ZIP + Update.bat | Accepted |
+
+Several of these decisions were taken during the autonomous v0.2 build; the ones that touch
+product behaviour are listed for owner review in [PRODUCT.md](../../PRODUCT.md).
+
+## Rules
+
+- One decision per file: `NNNN-short-title.md`, numbered in order, never renumbered.
+- Status is one of **Proposed**, **Accepted** or **Superseded** (optionally with a note such as
+  "pending owner review").
+- An accepted record is not rewritten when the decision changes: write a new record, set the old
+  one to *Superseded by NNNN*, and update the table above and [ARCHITECTURE.md](../../ARCHITECTURE.md).
+- Small clarifications and corrected links are fine.
+- Link the GitHub issues involved. Changing an accepted decision needs a demonstrated need and
+  owner approval ([AGENTS.md](../../AGENTS.md)).
+
+## Template
+
+```markdown
+# NNNN. Title in a few words
+
+- **Status:** Proposed | Accepted | Superseded by NNNN
+- **Date:** YYYY-MM-DD
+- **Related:** issues, code paths
+
+## Context
+The problem, the forces and constraints (requirements, owner decisions, facts).
+
+## Decision
+What we do, specifically enough to check the code against it.
+
+## Alternatives considered
+| Option | Why not |
+|---|---|
+
+## Consequences
+**Positive** — …
+**Negative** — … (and how they are mitigated)
+
+## Revisit when
+Concrete triggers that would make us reconsider.
+```
+
+[#64]: https://github.com/ppaz0cush/ZEBrowser/issues/64

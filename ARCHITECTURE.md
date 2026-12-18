@@ -1,47 +1,340 @@
 # Architecture
 
-Distinguishes **approved** decisions from **proposals** that still need investigation. Change an
-approved decision only with a demonstrated need and owner approval.
+ZE Browser is an Electron desktop app for Windows. Each account is an isolated, persistent
+Chromium session; each tab is a native web view; one service in the main process owns the whole
+workspace, and a sandboxed React UI mirrors it. This document is the map: layers, processes,
+data flows, lifecycle and contracts, plus an index of the [decision records](docs/decisions/README.md).
 
-## Approved
+Mandatory rules: [REQUIREMENTS.md](REQUIREMENTS.md). Owner decisions: [PRODUCT.md](PRODUCT.md).
+Change an accepted decision only with a demonstrated need and owner approval ([AGENTS.md](AGENTS.md)).
 
-| Area | Decision |
+**Stack:** Electron 45.8.2 (Chromium 156, Node.js 24.24) · electron-vite 6 / Vite 8 · React 19 ·
+TypeScript 6 (strict) · Tailwind CSS 4 · shadcn/ui (Radix) · lucide icons · Zustand · zod 4 ·
+SQLite through `node:sqlite` + Drizzle ORM / drizzle-kit · Ghostery adblocker engine ·
+electron-log · electron-context-menu · Vitest 5 · Playwright 1.66 · electron-builder 26 ·
+ESLint 10 + typescript-eslint · Prettier · dependency-cruiser.
+
+## System overview
+
+```mermaid
+flowchart LR
+  user((User))
+  subgraph app["ZE Browser"]
+    ui["UI renderer<br/>React, sandboxed<br/>app://ui"]
+    main["Main process<br/>WorkspaceService + adapters"]
+    pages["Web pages<br/>one WebContentsView per tab<br/>session persist:accountId"]
+    popups["Popup windows<br/>same account session"]
+  end
+  data[("data folder<br/>application.db, browser,<br/>logs, backups, adblock")]
+  sites["Websites"]
+  lists["Filter lists<br/>raw.githubusercontent.com"]
+
+  user --> ui
+  user --> pages
+  ui <-->|"window.ze: commands and state"| main
+  main -->|"create, show, hide, close"| pages
+  pages -->|"events: title, load, crash, new window"| main
+  main --> popups
+  main <--> data
+  pages <--> sites
+  main --> lists
+```
+
+## Layers and boundaries
+
+The owner-defined structure under `src/` is a layered modular monolith
+([decision 0002](docs/decisions/0002-layered-modular-monolith.md)):
+
+```mermaid
+flowchart TB
+  bootstrap["bootstrap<br/>composition root, lifecycle, window, app:// protocol"]
+  infra["infrastructure<br/>Electron views and sessions, permissions, downloads,<br/>SQLite, files, adblock, logging, IPC server"]
+  modules["modules<br/>WorkspaceService, sleep policy, unread counts<br/>ports: BrowserEngine, EngineEvents, WorkspaceRepository"]
+  core["core<br/>domain types and rules, IPC contract, shortcuts (pure)"]
+  preload["preload<br/>window.ze bridge"]
+  renderer["renderer<br/>React UI"]
+
+  bootstrap --> infra
+  bootstrap --> modules
+  bootstrap --> core
+  infra --> modules
+  infra --> core
+  modules --> core
+  preload --> core
+  renderer --> core
+  renderer -.->|"IPC through window.ze only"| preload
+```
+
+| Layer | Contains | May import |
+|---|---|---|
+| `src/core` | Domain types and pure rules (`domain/`), the typed IPC contract (`ipc/`), keyboard shortcuts | Nothing else — no Electron, Node.js built-ins or React |
+| `src/modules` | Application logic: `workspace/` (service and ports), `sleep/`, `notifications/` | `core` — no Electron, Node.js built-ins, React or adblock library |
+| `src/infrastructure` | Adapters: `browser/`, `adblock/`, `backup/`, `ipc/`, `persistence/`, `platform/` | `core`, `modules`, Electron, Node.js, libraries — not `bootstrap`, `preload`, `renderer` |
+| `src/bootstrap` | `main.ts` (composition root), `main-window.ts`, `app-protocol.ts` | The layers it wires |
+| `src/preload` | `index.ts`: exposes `window.ze` | `core` and Electron's bridge APIs |
+| `src/renderer` | React UI: `app/`, `features/`, `components/ui/`, `state/`, `platform/`, `mocks/` | `core` and UI libraries — no Electron, Node.js built-ins or other layers |
+
+[`.dependency-cruiser.cjs`](.dependency-cruiser.cjs) enforces these rules on every `npm run lint`
+(together with ESLint rules for the renderer and separate TypeScript projects), and also forbids
+circular dependencies and imports from `tests` into `src`.
+
+## Runtime processes
+
+| Process | Code | Privileges |
+|---|---|---|
+| Main | `out/main`: bootstrap, infrastructure, modules, core | Node.js and Electron; owns data, sessions, windows and pages |
+| UI renderer | `out/renderer` served on `app://ui`; preload `out/preload/index.cjs` | Sandboxed, context-isolated, no Node.js; only `window.ze` |
+| Web pages | One `WebContentsView` per tab, in the account's partition | Sandboxed, context-isolated, no Node.js, no preload |
+| Popup windows | Child windows of the main window, in the opener's partition | Same as web pages |
+| Chromium helpers | GPU, network and utility processes | Managed by Electron |
+
+Chromium decides how pages map to operating-system processes; related pages (for example a popup
+and its opener) may share one.
+
+## Main data flows
+
+### UI command → main process → pages → state
+
+```mermaid
+sequenceDiagram
+  participant UI as UI (renderer)
+  participant Server as Command server
+  participant WS as WorkspaceService
+  participant Engine as ViewEngine
+  participant Pub as StatePublisher
+  UI->>UI: apply the selection locally (instant feedback)
+  UI->>Server: window.ze.invoke('account:select', { accountId })
+  Server->>Server: check sender (main window, app origin) and zod schema
+  Server->>WS: selectAccount(accountId)
+  WS->>Engine: createTab (only if the account was asleep), showTab
+  WS-->>Pub: change → schedule (at most one push per 40 ms)
+  Pub-->>UI: ze:state (AppState, configuration only if changed)
+  WS-->>WS: dirty → saved 400 ms later in one transaction
+```
+
+- **Page events:** `ViewEngine` listens to every page (title, loading, navigation, load errors,
+  crashes, audio, icons, find results, full screen, new windows) and reports through
+  `EngineEvents` (`tabChanged`, `tabOpenedByPage`, `tabClosedByPage`). `WorkspaceService` updates
+  tab state and unread counts (parsed from titles) and publishes the new state.
+- **Page area:** the UI reports where the page goes (`view:layout`: bounds, and whether a menu or
+  dialog covers it); the engine positions the single visible view or hides it
+  ([decision 0007](docs/decisions/0007-native-views-above-ui.md)).
+- **Shortcuts inside pages:** `before-input-event` → `matchShortcut` (`src/core/shortcuts.ts`) →
+  the intent is sent to the UI on `ze:intent`, which performs it exactly like a key pressed in the
+  UI. Ctrl+K stays with the website.
+- **Persistence:** persistent changes mark the workspace dirty; it is saved 400 ms later and at
+  shutdown in one transaction. Permission answers and pending deletions are written immediately.
+  Details: [docs/architecture/persistence.md](docs/architecture/persistence.md).
+- **Lazy loading:** at start-up every account is restored *asleep* with its saved tabs but no
+  pages. `start()` wakes only the start-up account (last used or first, per setting) and creates a
+  page for its active tab only; other tabs get a page when first shown.
+- **Sleeping:** every 60 seconds `sleepIdleAccounts()` asks the sleep policy
+  (`src/modules/sleep/sleep-policy.ts`) for background accounts idle longer than the setting
+  (15 minutes by default, 0 = never) that are not marked "never sleep" and not busy (audio, camera
+  or microphone allowed, a download, a popup). Sleeping closes the account's pages and popups; the
+  session stays on disk. Selecting a sleeping account wakes it and loads only its active tab.
+- **Session setup:** `AccountSessions.use(...)` registers setups (permissions, downloads, adblock)
+  that run once for every account session when it is first opened
+  ([decision 0006](docs/decisions/0006-global-adblock-ghostery-engine.md)).
+
+## Lifecycle
+
+**Start-up** ([`src/bootstrap/main.ts`](src/bootstrap/main.ts)):
+
+1. Register the privileged `app://` scheme; set the Windows app id (and test switches with `ZE_TEST=1`).
+2. **Data paths:** resolve the data folder, check that it is writable, and point Chromium's user
+   data, session data, crash dumps and logs into it — before Chromium touches any storage. On
+   failure: error dialog, exit.
+3. **Single instance:** request the lock (per data folder). A second instance exits; the running
+   one brings its window to the front.
+4. **Logging** to `data\logs\main.log`; `<webview>` attachment is blocked for all web contents.
+5. **App ready:** no application menu; the UI's own session may only write to the clipboard; the
+   built UI is served on `app://ui` (during `npm run dev` the Vite dev server is used).
+6. **Database:** open `application.db` and run SQLite's `quick_check`; back it up and migrate if
+   needed, or refuse a newer database. If the file is damaged (SQLite reports corruption), or
+   missing while automatic copies exist, the newest copy that opens, upgrades and loads completely
+   is staged and the user chooses: restore it (one rename; the damaged file and its journal are kept
+   in `data\backups\damaged`), start with empty settings, or quit
+   ([`database-recovery.ts`](src/bootstrap/database-recovery.ts),
+   [`recovery.ts`](src/infrastructure/persistence/recovery.ts)).
+7. **Load the workspace** (groups, accounts, tabs, settings), remembered permissions and the
+   window position.
+8. **Retry pending login-data deletions**, before any account session is opened — never for an
+   account that exists in the loaded settings.
+9. **Main window** (frameless, hidden until ready).
+10. **Services:** permissions, downloads and adblock as session setups; `ViewEngine`;
+    `WorkspaceService`; `BackupService`; `StatePublisher`; save scheduling with automatic copies
+    of the settings (60 seconds after a configuration change, newest five kept); settings listeners
+    (title-bar colours, adblock switch).
+11. **IPC command server** with the trusted-sender check.
+12. **Window and app events:** full screen, save the window position on close, reload the UI if its
+    renderer crashes, focus on a second start.
+13. **Load the UI**, then `WorkspaceService.start()` wakes the start-up account; log `ui-ready`.
+14. Start the sleep timer (every 60 seconds).
+
+**Shutdown** (`before-quit`, handled once): stop the sleep timer and state pushes → save the window
+position → save the workspace → flush cookies and storage of every opened session and make a
+pending automatic copy of the settings (together at most 3 seconds) → close the database → log `ZE Browser closed` → quit. When Windows shuts down or signs
+out (`session-end`), the window position and the workspace are saved synchronously and the
+database is closed.
+
+## Contracts
+
+### IPC contract — [`src/core/ipc/contract.ts`](src/core/ipc/contract.ts)
+
+UI → main process on one channel (`ze:command`); every payload is validated by its zod schema:
+
+| Area | Commands |
 |---|---|
-| Platform | Electron desktop app for Windows (Chromium web engine) |
-| UI | React + TypeScript + Vite + Tailwind CSS + shadcn/ui (Radix) + lucide icons, validated in the v0.1 prototype |
-| State | Small Zustand stores; configuration separate from runtime session state |
-| Boundaries | Renderer (UI) depends only on typed service contracts (`BrowserEngine`, `ConfigStore`, `FileService`); Electron access only through a preload bridge with context isolation; no Node.js in web pages |
-| Sessions | One persistent Electron session partition per account (`persist:account-<id>`); deleted with the account |
-| Web content | One `WebContentsView` per tab, positioned over the content area by the main process |
-| Ad blocking | `@ghostery/adblocker-electron`, enabled on every account session from one global setting |
-| Configuration | Versioned JSON in the portable data folder; migrations on start-up with a backup of the previous file |
-| Backup format | `ze-browser-config` JSON with a format version; never contains session data |
-| Updates | Manual "Check for updates" against GitHub Releases; no own backend |
-| Specifications | OpenSpec (`openspec/`) for detailed change specifications |
-| Tests | Unit tests for domain logic, Playwright end-to-end tests with local test pages |
+| State | `state:get` |
+| Accounts | `account:select`, `account:add`, `account:update`, `account:delete`, `account:move`, `account:moveToGroup`, `account:sleep`, `account:sleepAllBackground`, `account:markRead` |
+| Groups | `group:add`, `group:rename`, `group:toggle`, `group:move`, `group:delete` |
+| Settings | `settings:update` |
+| Tabs | `tab:select`, `tab:open`, `tab:close`, `tab:reopen`, `tab:navigate`, `tab:back`, `tab:forward`, `tab:reload`, `tab:stop`, `tab:home` |
+| Page area | `view:layout`, `view:focusPage`, `find:query`, `find:stop`, `zoom:change`, `window:toggleFullscreen` |
+| Prompts | `prompt:respond`, `permissions:revoke` |
+| Downloads | `download:open`, `download:showInFolder`, `download:cancel`, `download:clear` |
+| Backup | `backup:export`, `backup:chooseImport`, `backup:applyImport` |
+| Other | `adblock:update`, `app:openDataFolder` |
 
-## Proposals (need investigation)
+Main process → UI: `ze:state` (`AppState`: revisions, configuration when it changed, accounts'
+runtime sessions and tabs, downloads, prompts, remembered permissions, find, zoom, full screen,
+adblock status, app info), `ze:intent` (`ShortcutIntent`) and `ze:notice` (a short message).
+Replies have the form `{ ok: true, value }` or `{ ok: false, message }`.
 
-| Topic | Options |
+**Adding a command:** add its schema to `commandSchemas` (and a result type if it returns data),
+add the handler in `src/bootstrap/main.ts` (TypeScript requires one for every command), call it
+from the renderer, and test it — unit tests for service logic, an end-to-end test when behaviour
+crosses the boundary, a security test when it accepts paths or addresses.
+
+### Ports — [`src/modules/workspace/ports.ts`](src/modules/workspace/ports.ts)
+
+| Port | Purpose | Implemented by |
+|---|---|---|
+| `BrowserEngine` | Create, navigate, show and close tab pages; discard an account's pages; delete its login data; report activity (audio, camera/microphone, downloads, popups) | `ViewEngine` (`src/infrastructure/browser/view-engine.ts`); a fake in `tests/unit/workspace-service.test.ts` |
+| `EngineEvents` | Page → service: `tabChanged`, `tabOpenedByPage`, `tabClosedByPage` | `WorkspaceService` |
+| `WorkspaceRepository` | Atomic save of the whole workspace | `SqliteWorkspaceRepository` (`src/infrastructure/persistence/workspace-repository.ts`) |
+| `Clock`, `IdGenerator` | Time and ids (deterministic in tests) | `src/bootstrap/main.ts` |
+
+### Data formats
+
+The database schema and migrations, the settings keys and the `ze-browser-config` backup format
+(version 1), with their evolution rules: [docs/architecture/persistence.md](docs/architecture/persistence.md).
+
+## Security model
+
+Websites are untrusted: pages are sandboxed and context-isolated, without Node.js or preload; each
+account has its own persistent session; navigation is limited to web addresses; permissions are
+denied unless the user allows them per account and website; links to other applications need
+confirmation and dangerous protocols are refused. The UI runs on `app://ui` under a strict CSP and
+talks to the main process only through the validated contract. Packaged builds use hardened
+Electron fuses and cookie encryption. Details, privacy and vulnerability reporting:
+[SECURITY.md](SECURITY.md).
+
+## Packaging and distribution
+
+`npm run package` bundles everything with electron-vite, builds an unpacked Windows app with
+electron-builder (asar, fuses, no `node_modules`) and assembles the portable folder
+`release\ZE Browser\` (`app\`, `Start.bat`, `Update.bat`, `README.txt`, `VERSION.txt`) plus a ZIP.
+`Build-Portable.bat` does all of this from a clean checkout. `Update.bat` replaces `app\` from a
+newer ZIP and keeps `data\`. Builds are unsigned. See
+[decision 0011](docs/decisions/0011-portable-packaging.md).
+
+## Testing
+
+Unit tests (pure rules, the service with fakes), integration tests (real SQLite), end-to-end and
+security tests (the built app against a local test site), UI tests (mock mode in Microsoft Edge),
+visual capture, a portable smoke test and benchmarks. `npm run verify` runs the checks before every
+commit; CI runs them on Windows. See [docs/testing/README.md](docs/testing/README.md) and
+[decision 0010](docs/decisions/0010-test-strategy.md).
+
+## Approved decisions
+
+| Topic | Decision | Record |
+|---|---|---|
+| Platform and web content | Electron; one `WebContentsView` per tab; one persistent partition per account | [0001](docs/decisions/0001-electron-views-and-account-partitions.md) |
+| Code structure | Layered modular monolith; boundaries enforced by dependency-cruiser and ESLint | [0002](docs/decisions/0002-layered-modular-monolith.md) |
+| State and IPC | Main process is the single source of truth; typed, validated IPC; browser mock mode | [0003](docs/decisions/0003-main-process-source-of-truth.md) |
+| Storage | SQLite via `node:sqlite`, Drizzle schema and migrations, own transactional runner (replaces the JSON-file plan) | [0004](docs/decisions/0004-sqlite-with-node-sqlite-and-drizzle.md) |
+| Data folder | Portable layout, single instance per data folder, separate development and test data, cookie encryption | [0005](docs/decisions/0005-portable-data-layout.md) |
+| Ad blocking | One global switch; Ghostery core engine, network requests only, lists cached weekly | [0006](docs/decisions/0006-global-adblock-ghostery-engine.md) |
+| Native views | Pages hidden under menus and dialogs, native tooltips, bars that shrink the page area, frameless window with Windows caption buttons | [0007](docs/decisions/0007-native-views-above-ui.md) |
+| User agent | Default Electron user agent, no identity masking — pending owner review ([#64]) | [0008](docs/decisions/0008-default-user-agent.md) |
+| Tooling | TypeScript 6, ESLint + typescript-eslint, Prettier, dependency-cruiser | [0009](docs/decisions/0009-typescript-and-linting.md) |
+| Tests | Real app, local test site, synthetic data; suites from unit tests to the portable smoke test | [0010](docs/decisions/0010-test-strategy.md) |
+| Packaging | electron-builder "dir" + own portable folder + ZIP + `Update.bat`; unsigned; fuses | [0011](docs/decisions/0011-portable-packaging.md) |
+| UI technology and layout | React, TypeScript, Tailwind, shadcn/ui (Radix), lucide, small Zustand stores; layout "Workbench" approved in v0.1 | [PRODUCT.md](PRODUCT.md) |
+| Sleeping | Close the account's pages and keep its session; automatic after idle time with protections; never the active account | [Main data flows](#main-data-flows) |
+| Unread counts | Parsed from page titles ("(3) …", "[3] …"); no site-specific code | `src/modules/notifications/unread.ts` |
+| Specifications | OpenSpec: current behaviour in `openspec/specs/`, changes in `openspec/changes/` | [AGENTS.md](AGENTS.md) |
+
+## Open proposals and future work
+
+| Topic | Today | Direction | Issue |
+|---|---|---|---|
+| Updates from inside the app | `Update.bat` with a downloaded ZIP | Manual "Check for updates" against GitHub Releases | [#61] |
+| Websites refusing embedded browsers | Default user agent | Owner decision | [#64] |
+| Blank page area under menus | Page hidden | Show a frozen picture of the page | [#65] |
+| Mock mode in the desktop bundle | Included, inactive | Load it only in the browser build | [#66] |
+| Screen sharing | Refused | Window or screen picker | [#67] |
+| Desktop notifications | Electron defaults; pop-ups only with the website's permission, the app-wide switch on and the account set to *Badge and pop-ups* | Reliable toasts, clicking opens the account | [#37] |
+| Zoom | Not remembered after a restart | Zoom per website, remembered | [#32] |
+| Clearing one account's data | Not available | Clear cache and cookies per account | [#50] |
+| Performance | Measured with 30 synthetic accounts ([docs/benchmarks](docs/benchmarks/)) | Track over time | [#45] |
+| Cosmetic ad filtering | Network requests only | Only if it can be done safely for many sessions | — |
+| User-chosen data folder | Next to `app\` | Only if needed | — |
+| Licence | Not chosen | Owner decision | [#3] |
+
+## Where to find things
+
+| Looking for | Go to |
 |---|---|
-| Packaging | electron-builder "portable"/zip target vs. Electron Forge zip |
-| Portable data location | Folder next to the executable vs. user-chosen location; behaviour when the folder is read-only |
-| Unread counts | Page title parsing vs. favicon badges vs. per-site rules |
-| Sleeping | Destroying views vs. `webContents` discard; protection of calls/downloads |
-| Update mechanism | Download zip + swap folder via a small updater step |
-| Window frame | Frameless with `titleBarOverlay` vs. native frame |
+| Domain model and rules (accounts, ordering, identity, sites, settings, backup format, addresses) | `src/core/domain/` |
+| UI ↔ main contract and channel names | `src/core/ipc/contract.ts`, `src/core/ipc/channels.ts` |
+| Keyboard shortcuts | `src/core/shortcuts.ts`; UI side: `src/renderer/app/intents.ts` |
+| Workspace logic (accounts, groups, tabs, lazy loading, sleeping, unread, import) | `src/modules/workspace/workspace-service.ts`, `ports.ts` |
+| Sleep rules · unread parsing | `src/modules/sleep/sleep-policy.ts` · `src/modules/notifications/unread.ts` |
+| Pages, tabs, popups, navigation guard, find, zoom, crash state | `src/infrastructure/browser/view-engine.ts` |
+| Account sessions, permissions, downloads, favicons, login-data deletion | `src/infrastructure/browser/` |
+| Adblock | `src/infrastructure/adblock/adblock-service.ts` |
+| Export and import | `src/core/domain/backup.ts`, `src/infrastructure/backup/backup-service.ts` |
+| Database, migrations, repositories | `src/infrastructure/persistence/` |
+| Data folder and logging | `src/infrastructure/platform/` |
+| Command server and state push | `src/infrastructure/ipc/` |
+| Start-up, shutdown, window, `app://` protocol | `src/bootstrap/` |
+| Bridge | `src/preload/index.ts` |
+| UI: shell, features, components, stores, desktop/mock switch, mock data | `src/renderer/app/`, `features/`, `components/ui/`, `state/`, `platform/`, `mocks/` |
+| Tests, test site, historical fixtures | `tests/` ([docs/testing](docs/testing/README.md)) |
+| Build and packaging | `electron.vite.config.ts`, `vite.shared.ts`, `electron-builder.yml`, `scripts/`, `resources/portable/` |
+| Lint and boundaries | `eslint.config.js`, `.dependency-cruiser.cjs` |
+| Continuous integration | `.github/workflows/ci.yml` |
+| Specifications of current behaviour | `openspec/specs/` |
+| Edge cases and reference behaviours | `docs/product/` |
+| Current state of the work | [docs/development/HANDOFF.md](docs/development/HANDOFF.md), [GitHub Project](https://github.com/users/ppaz0cush/projects/2) |
 
-## Module map
+Project modules (field in the GitHub Project) and where their code lives:
 
-| Module | Responsibility |
+| Module | Main code |
 |---|---|
-| Accounts | Accounts, groups, ordering, identity (avatar, colour, icon) |
-| Sidebar & UI | Window layout, sidebar, themes, empty/error states |
-| Navigation & Tabs | Tabs, history, address bar, links, context menus, find, zoom |
-| Web Platform | Popups/OAuth, downloads, uploads, permissions, notifications, audio, fullscreen |
-| Performance | Lazy loading, sleeping, crash recovery, benchmarks |
-| Privacy & Adblock | Session isolation, security baseline, ad blocking |
-| Settings | Settings window |
-| Backup & Compatibility | Config format, migrations, export/import |
-| Distribution | Build, portable package, single instance, shutdown, updates |
-| Engineering / Documentation | Tooling, tests, CI, docs |
+| Accounts | `src/core/domain/`, `src/modules/workspace/`, `src/renderer/features/accounts/`, `src/renderer/features/groups/` |
+| Sidebar & UI | `src/renderer/app/`, `src/renderer/features/sidebar/`, `src/renderer/features/browser/`, `src/renderer/components/ui/`, `src/renderer/styles/` |
+| Navigation & Tabs | `src/modules/workspace/`, `src/infrastructure/browser/view-engine.ts`, `src/core/shortcuts.ts` |
+| Web Platform | `src/infrastructure/browser/` (popups, permissions, downloads, favicons) |
+| Performance | `src/modules/sleep/`, lazy loading in `workspace-service.ts`, `scripts/benchmark.ts` |
+| Privacy & Adblock | `src/infrastructure/adblock/`, `src/infrastructure/browser/permissions.ts`, `account-sessions.ts` |
+| Settings | `src/renderer/features/settings/`, `src/core/domain/settings.ts` |
+| Backup & Compatibility | `src/core/domain/backup.ts`, `src/infrastructure/backup/`, `src/infrastructure/persistence/`, `tests/fixtures/` |
+| Distribution | `scripts/`, `resources/portable/`, `electron-builder.yml`, `src/bootstrap/` |
+| Engineering | Configuration files, `tests/`, `.github/workflows/` |
+| Documentation | `*.md`, `docs/` |
+
+[#3]: https://github.com/ppaz0cush/ZEBrowser/issues/3
+[#32]: https://github.com/ppaz0cush/ZEBrowser/issues/32
+[#37]: https://github.com/ppaz0cush/ZEBrowser/issues/37
+[#45]: https://github.com/ppaz0cush/ZEBrowser/issues/45
+[#50]: https://github.com/ppaz0cush/ZEBrowser/issues/50
+[#61]: https://github.com/ppaz0cush/ZEBrowser/issues/61
+[#64]: https://github.com/ppaz0cush/ZEBrowser/issues/64
+[#65]: https://github.com/ppaz0cush/ZEBrowser/issues/65
+[#66]: https://github.com/ppaz0cush/ZEBrowser/issues/66
+[#67]: https://github.com/ppaz0cush/ZEBrowser/issues/67
