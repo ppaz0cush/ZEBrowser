@@ -63,6 +63,10 @@ workspaces that hide accounts, per-tab or per-site ad-block rules, enterprise/te
 | Storage | SQLite instead of the earlier "versioned JSON file" proposal (brief preference; safer transactions) | — |
 | Adblock engine | Ghostery's core filter engine with network filtering only (its Electron adapter breaks with many sessions) | Cosmetic filtering later |
 | Updates | Update.bat from a downloaded ZIP; the in-app "Check for updates" button is still planned (#61) | — |
+| Notification settings | "Badge only" and "Off" (per account) and the app-wide switch also block desktop pop-ups of websites that were allowed before; the option "Show unread badge" was renamed "Badge and pop-ups" | #37 |
+| Damaged settings | Automatic verified copies (newest 5, about a minute after a change and on close); a damaged or missing settings file asks before restoring the newest usable copy (default) or starting empty; the damaged file is kept | #56 |
+| Spell checking | Kept on in web pages: measured to download nothing on Windows (network-log test) | If that changes |
+| Security reports | GitHub private vulnerability reporting switched on for the repository (SECURITY.md relies on it) | — |
 
 ## References
 
