@@ -55,6 +55,8 @@ versions follow the milestones in the GitHub Project. Nothing has been released 
 ### Changed
 - Account/tab selection now follows authoritative main-process state; older throttled pushes no
   longer bounce selection and unexpectedly close the find bar.
+- Portable update hashing and process checks use built-in .NET APIs, avoiding missing Windows
+  PowerShell modules on some machines and hosted CI runners.
 - The approved v0.1 prototype interface is now the desktop app's interface. With sample data it
   remains available in a normal browser ("mock mode", `npm run dev:ui`) for UI review.
 - The configuration is stored in a SQLite database (`data\application.db`) instead of the

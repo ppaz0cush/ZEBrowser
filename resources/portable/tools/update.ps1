@@ -168,7 +168,10 @@ function Other-ProgramProcesses {
   # Electron renderers and GPU/network helpers use the same executable as their main process.
   $family = New-Object 'Collections.Generic.HashSet[int]'
   [void]$family.Add($WaitPid)
-  $rows = @(Get-CimInstance Win32_Process -Filter "Name = 'ZE Browser.exe'" | Select-Object ProcessId, ParentProcessId)
+  Add-Type -AssemblyName System.Management
+  $searcher = New-Object Management.ManagementObjectSearcher("SELECT ProcessId, ParentProcessId FROM Win32_Process WHERE Name = 'ZE Browser.exe'")
+  try { $rows = @($searcher.Get() | ForEach-Object { @{ ProcessId = $_.ProcessId; ParentProcessId = $_.ParentProcessId } }) }
+  finally { $searcher.Dispose() }
   do {
     $added = $false
     foreach ($row in $rows) {
@@ -176,6 +179,13 @@ function Other-ProgramProcesses {
     }
   } while ($added)
   @($running | Where-Object { -not $family.Contains($_.Id) })
+}
+
+function Archive-Hash([string]$file) {
+  $algorithm = [Security.Cryptography.SHA256]::Create()
+  $stream = [IO.File]::OpenRead($file)
+  try { return [BitConverter]::ToString($algorithm.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
+  finally { $stream.Dispose(); $algorithm.Dispose() }
 }
 
 function Check-Archive([IO.Compression.ZipArchive]$archive) {
@@ -263,7 +273,7 @@ try {
     if (-not (Test-Path -LiteralPath $ZipPath -PathType Leaf)) { throw 'The update archive was not found.' }
     if ((Get-Item -LiteralPath $ZipPath).Length -gt 1073741824) { throw 'The update download is too large.' }
     $archive = [IO.Compression.ZipFile]::OpenRead($ZipPath)
-    if ($ExpectedSha256 -and (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash -ne $ExpectedSha256) { throw 'The update checksum is incorrect.' }
+    if ($ExpectedSha256 -and (Archive-Hash $ZipPath) -ne $ExpectedSha256) { throw 'The update checksum is incorrect.' }
     $version = Check-Archive $archive
     $other = @(Other-ProgramProcesses)
     if ($other.Count -gt 0) { throw 'Close other ZE Browser processes from this portable folder before updating.' }

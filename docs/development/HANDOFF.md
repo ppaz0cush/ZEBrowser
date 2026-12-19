@@ -55,6 +55,9 @@ instance, graceful shutdown · security baseline · no network traffic of the ap
 14 mock-mode UI**, early data/PowerShell guards, lint/boundaries, types, artifact checks and
 unmodified portable smoke test. Native portable updates preserve both synthetic logins through
 automatic restart. No tests failed or were skipped. `npm run release:verify` independently passed.
+The first continuation CI run exposed missing Windows PowerShell modules. Update hashing and
+process ancestry now use .NET APIs; the full local release checks and artifact verification were
+repeated successfully after that correction. Confirm the latest hosted CI run after pushing.
 
 ## Known gaps / next steps
 
@@ -71,6 +74,8 @@ automatic restart. No tests failed or were skipped. `npm run release:verify` ind
 - Windows `tar.exe` cannot handle non-ASCII paths; the smoke test extracts to an ASCII folder and renames.
 - Playwright keyboard events bypass `before-input-event`: use `ze.pressInPage` (waits for focus).
 - Native dialogs: replace `dialog.*` via `ze.app.evaluate`; settings recovery uses `ZE_TEST_RECOVERY`.
+- Hosted runners can pass a PowerShell 7 module path to Windows PowerShell 5.1. Portable update
+  hashing and WMI queries must not depend on `Get-FileHash` or `Get-CimInstance` being available.
 - OpenSpec from WSL: `OPENSPEC_TELEMETRY=0 npx -y @fission-ai/openspec@2.4.1 <command>`.
 
 ## Decisions waiting for the owner
