@@ -41,7 +41,7 @@ and documentation; an OpenSpec change describes new behaviour before it is built
   `StatePublisher` callback in `main.ts`, mirror it in `src/renderer/platform/browser-state.ts`.
 - Large or rare data (pictures, lists with previews): a separate channel in `channels.ts` plus a
   bridge subscription (`src/preload/index.ts`, `ZeBridge`), or a command that returns it on request
-  (examples: `ze:snapshot`, `screen:sources`). Never push large data with every state change.
+  (examples: `ze:snapshot`, `performance:memory`). Never push large data with every state change.
 
 ### An application setting
 

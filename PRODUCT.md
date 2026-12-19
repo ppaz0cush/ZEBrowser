@@ -33,12 +33,13 @@ code is public, but the product is designed for personal use, not for teams or e
 
 **In scope:** account management, isolated sessions, sidebar, per-account tabs, standard
 browser navigation and web features (login popups, downloads, uploads, permissions,
-notifications, find, zoom, fullscreen, screen sharing with a picker), sleeping accounts and memory
+notifications, find, zoom, fullscreen), sleeping accounts and memory
 use per account, clearing one account's website data, global ad blocking, backup and restore,
 portable distribution, manual update check.
 
 **Out of scope:** sync or any cloud service, application accounts/registration, telemetry,
-password manager, remote backend, browser extensions store, split view, translation,
+password manager, remote backend, browser extensions store, split view, translation, screen sharing
+(until Electron can restrict legacy desktop capture),
 workspaces that hide accounts, per-tab or per-site ad-block rules, enterprise/team features.
 
 ## Owner decisions
@@ -56,7 +57,7 @@ workspaces that hide accounts, per-tab or per-site ad-block rules, enterprise/te
 | 2026-12-19 | Draft PR #69 reviewed and merged into `main` by the owner |
 | 2026-12-19 | **Delegation:** complete the product, publish releases, close all issues; the agent may merge to `main` and decide open product questions. The owner reads only the wiki page *ZE Browser*; repository Markdown serves AI agents |
 | 2026-12-19 | Long-term engineering principles adopted (AGENTS.md § 13); optional features do **not** need to be switchable or removable |
-| 2026-12-19 | Decided under the delegation: licence MIT (#3); honest default user agent (#64); ideas #46 (memory per account) and #67 (screen sharing with a picker) included in v1.0 |
+| 2026-12-19 | Decided under the delegation: licence MIT (#3); honest default user agent (#64); idea #46 (memory per account) included in v1.0; idea #67 (screen sharing) withdrawn after the code review — Electron 45 cannot stop websites from bypassing a picker, so screen capture stays refused |
 
 ### Assumptions made autonomously (overnight build, 2026-12-19) — accepted under the delegation
 

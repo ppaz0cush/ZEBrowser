@@ -399,8 +399,6 @@ async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void
     'zoom:change': ({ action }) => engine.zoomShown(action),
     'window:toggleFullscreen': () => window.setFullScreen(!window.isFullScreen()),
     'prompt:respond': ({ promptId, allow, remember }) => permissions.respond(promptId, allow, remember),
-    'screen:sources': ({ promptId }) => permissions.screenSources(promptId),
-    'screen:share': ({ promptId, sourceId, audio }) => permissions.shareScreen(promptId, sourceId, audio),
     'permissions:revoke': ({ accountId, origin, permission }) => {
       permissions.revoke(accountId, origin, permission)
       if (permission === 'notifications') accountNotifications.revoke(accountId, origin)

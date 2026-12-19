@@ -1,4 +1,3 @@
-import type { ZeBridge } from '@core/ipc/contract'
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -197,37 +196,4 @@ test('Settings › Performance shows the memory of each awake account and can pu
   await ze.ui.getByRole('button', { name: 'Put Account A to sleep' }).click()
   await expect(ze.ui.getByTestId(`memory-${idA}`)).toHaveCount(0)
   await expect(ze.accountRow('Account A')).toContainText(/asleep|sleeping/iu)
-})
-
-test('screen sharing asks with a picker every time; cancelling shares nothing', async ({ ze }) => {
-  await ze.addAccount('Account A', '/screen?acct=A')
-  const page = await ze.page('/screen')
-
-  await page.locator('#share').click()
-  const picker = ze.ui.getByTestId('screen-picker')
-  await expect(picker).toBeVisible()
-  await expect(picker).toContainText('127.0.0.1')
-  await ze.ui.getByTestId('screen-cancel').click()
-  await expect(page.locator('#result')).toHaveText('NotAllowedError')
-  await expect(picker).toHaveCount(0)
-
-  await page.locator('#share').click()
-  await expect(picker).toBeVisible()
-  await expect(ze.ui.getByTestId('screen-share')).toBeDisabled()
-  await ze.ui.getByTestId('screen-source').first().click()
-  await ze.ui.getByTestId('screen-share').click()
-  await expect(page.locator('#result')).toHaveText('shared:1')
-
-  // Only a screen or window offered in the picker can be shared, never an arbitrary source id.
-  await page.locator('#share').click()
-  await expect(picker).toBeVisible()
-  await expect(ze.ui.getByTestId('screen-source').first()).toBeVisible()
-  await ze.ui.evaluate(async () => {
-    const api = (window as typeof window & { ze: ZeBridge }).ze
-    const state = await api.invoke('state:get', {})
-    const request = state.prompts.find((item) => item.kind === 'screen')
-    if (request) await api.invoke('screen:share', { promptId: request.id, sourceId: 'screen:987654:0', audio: false })
-  })
-  await expect(page.locator('#result')).toHaveText('NotAllowedError')
-  await expect(picker).toHaveCount(0)
 })

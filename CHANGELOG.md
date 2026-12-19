@@ -39,7 +39,6 @@ First stable personal release: all milestones v0.1–v1.0 of the GitHub Project 
 - A still picture of the page stays visible behind menus and dialogs instead of an empty area (#65).
 - Settings › Performance › Memory use: memory of each awake account, shared processes and total,
   with *Sleep* buttons (#46).
-- Screen sharing for video calls with a screen/window picker, asked every time (#67).
 - MIT licence; the portable package contains `app\LICENSE.txt` and generated
   `app\THIRD-PARTY-NOTICES.txt` for all bundled open-source packages (#3).
 - Global ad and tracker blocker with a blocked count and weekly filter-list updates.
@@ -97,6 +96,8 @@ First stable personal release: all milestones v0.1–v1.0 of the GitHub Project 
   button, go full screen, stay on top or set icons; camera and microphone are separate permissions
   (earlier combined answers are asked again); client certificates are never sent; electron-log's IPC
   channel is closed; the packaged app refuses remote debugging; `Update.bat` quotes the ZIP path.
+  Screen capture stays refused: a planned picker (#67) was withdrawn because Electron 45 lets the
+  legacy `chromeMediaSource` request bypass it.
   Downloads keep Windows' Mark of the Web. Record: `docs/security/review-2026-12-19.md`.
 - Build-tool advisories reduced from 17 (1 high) to 10 moderate in build-only tools via compatible
   overrides (#68, `docs/security/dependencies.md`).

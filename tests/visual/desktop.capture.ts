@@ -120,6 +120,12 @@ test('capture the desktop app', async () => {
     await capture(ze, 'account-menu')
     await ze.ui.keyboard.press('Escape')
 
+    await ze.accountRow('Test website (local)').click({ button: 'right' })
+    await ze.ui.getByRole('menuitem', { name: 'Clear website data…' }).click()
+    await expect(ze.ui.getByTestId('clear-data-dialog')).toBeVisible()
+    await capture(ze, 'clear-website-data')
+    await ze.ui.keyboard.press('Escape')
+
     await ze.ui.keyboard.press('Control+,')
     await capture(ze, 'settings-general')
     await ze.ui.getByRole('button', { name: 'Privacy and adblocking' }).click()
@@ -128,6 +134,9 @@ test('capture the desktop app', async () => {
     await capture(ze, 'settings-backup')
     await ze.ui.getByRole('button', { name: 'About' }).click()
     await capture(ze, 'settings-about')
+    await ze.ui.getByRole('button', { name: 'Performance' }).click()
+    await expect(ze.ui.getByTestId('memory-total')).toBeVisible()
+    await capture(ze, 'settings-performance')
     await ze.ui.getByRole('button', { name: 'Appearance' }).click()
     await ze.ui.getByRole('radio', { name: 'Light' }).click()
     await ze.ui.keyboard.press('Escape')

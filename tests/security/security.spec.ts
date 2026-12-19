@@ -258,3 +258,17 @@ test('electron-log cannot be reached over IPC and client certificates are never 
   }))
   expect(result).toEqual({ logListeners: 0, certificateHandlers: 1 })
 })
+
+test('websites cannot capture the screen, neither with getDisplayMedia nor with legacy desktop capture', async ({ ze }) => {
+  await ze.addAccount('Account A', '/screen?acct=A')
+  const page = await ze.page('/screen')
+  for (const button of ['#share', '#legacy']) {
+    await page.locator('#result').evaluate((element) => (element.textContent = '-'))
+    await page.locator(button).click()
+    await expect(page.locator('#result')).not.toHaveText('-')
+    expect(await page.locator('#result').innerText()).not.toMatch(/^shared/u)
+  }
+  // Refused without asking: no prompt or picker that could be mistaken for consent.
+  await expect(ze.ui.getByTestId('prompt-bar')).toBeHidden()
+  await expect(ze.ui.getByRole('dialog')).toHaveCount(0)
+})

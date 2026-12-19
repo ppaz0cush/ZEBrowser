@@ -143,9 +143,9 @@ sequenceDiagram
 - **Clearing an account's data:** `account:clearData` → `WorkspaceService.clearAccountData` →
   `BrowserEngine.clearAccountData` (cache only, or cookies + storage + caches with its popups closed)
   → open pages reload after signing out. Other accounts, permissions and zoom are untouched.
-- **Screen sharing:** the `display-capture` permission request opens the screen picker (a `screen`
-  prompt); `screen:sources` returns previews on request; `screen:share` stores the chosen offered
-  source, which the display-media handler hands to the page's continuing request. Cancel denies.
+- **Screen capture:** refused. Electron 45 reports `getDisplayMedia()` and legacy
+  `getUserMedia({ chromeMediaSource })` alike as `display-capture`, and the legacy request would
+  bypass any picker, so the permission is denied and the display-media handler returns no stream.
 - **Memory:** `performance:memory` maps the processes of each account's pages, popups and frames
   (`ViewEngine.accountProcesses`) onto `app.getAppMetrics()` with `memoryUsage()` in
   `src/modules/performance/`.
@@ -216,7 +216,7 @@ UI → main process on one channel (`ze:command`); every payload is validated by
 | Settings | `settings:update` |
 | Tabs | `tab:select`, `tab:open`, `tab:close`, `tab:reopen`, `tab:navigate`, `tab:back`, `tab:forward`, `tab:reload`, `tab:stop`, `tab:home` |
 | Page area | `view:layout`, `view:focusPage`, `find:query`, `find:stop`, `zoom:change`, `window:toggleFullscreen` |
-| Prompts | `prompt:respond`, `permissions:revoke`, `screen:sources`, `screen:share` |
+| Prompts | `prompt:respond`, `permissions:revoke` |
 | Downloads | `download:open`, `download:showInFolder`, `download:cancel`, `download:clear` |
 | Backup | `backup:export`, `backup:chooseImport`, `backup:applyImport` |
 | Other | `adblock:update`, `app:openDataFolder`, `performance:memory` |

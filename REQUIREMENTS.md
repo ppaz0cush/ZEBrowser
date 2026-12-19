@@ -31,8 +31,8 @@ owner decision recorded in [PRODUCT.md](PRODUCT.md).
     owner-triggered update check and ad-block filter downloads.
 15. Web content runs sandboxed with context isolation; web pages never get Node.js access.
 16. Website permissions (camera, microphone, notifications, location…) are asked, never silently granted.
-16a. Camera and microphone are separate permissions; screen sharing needs a choice of screen or window
-     every time and is never remembered. Website popups cannot hide their frame, origin or close button.
+16a. Camera and microphone are separate permissions; screen, window and tab capture is refused.
+     Website popups cannot hide their frame, origin or close button.
 17. Ad blocking is a single global setting; there are no per-account, per-tab or per-site rules.
 17a. No browser identity spoofing or detection-evasion features (default user agent; see issue #64).
 17b. Links to other applications (mailto:, tel:, app links) open only after confirmation; protocols

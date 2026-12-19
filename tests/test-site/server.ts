@@ -209,11 +209,18 @@ document.getElementById('cam').onclick = () => ask({ video: true })
         200,
         page(
           'Screen sharing',
-          `<h1>Screen sharing</h1><button id="share">Share screen</button><p>Result: <b id="result">-</b></p>
-<script>document.getElementById('share').onclick = async () => {
-  try { const stream = await navigator.mediaDevices.getDisplayMedia({ video: true }); result.textContent = 'shared:' + stream.getVideoTracks().length; window.sharedStream = stream }
+          `<h1>Screen sharing</h1><button id="share">Share screen</button><button id="legacy">Legacy desktop capture</button><p>Result: <b id="result">-</b></p>
+<script>
+async function capture(request) {
+  try { const stream = await request(); result.textContent = 'shared:' + stream.getVideoTracks().length; stream.getTracks().forEach((t) => t.stop()) }
   catch (error) { result.textContent = error.name }
-}</script>`,
+}
+document.getElementById('share').onclick = () => capture(() => navigator.mediaDevices.getDisplayMedia({ video: true, audio: true }))
+document.getElementById('legacy').onclick = () => capture(() => navigator.mediaDevices.getUserMedia({
+  audio: { mandatory: { chromeMediaSource: 'desktop' } },
+  video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: 'screen:-1:0' } },
+}))
+</script>`,
         ),
       )
     case '/unsaved':

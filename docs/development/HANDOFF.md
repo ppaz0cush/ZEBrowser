@@ -21,12 +21,13 @@ Last update: 2026-12-19, v1.0.0 completion under the owner's delegation.
 **v1.0.0 — Stable personal release.** On 2026-12-19 the owner merged draft PR #69 and delegated
 completion: finish all backlog items, publish a release, close every issue, keep repository
 Markdown for agents and the wiki page for the owner. Decisions taken under that delegation are in
-PRODUCT.md (licence MIT, honest user agent, ideas #46/#67 included). All milestones v0.1–v1.0 are
+PRODUCT.md (licence MIT, honest user agent, idea #46 included, #67 withdrawn for security). All milestones v0.1–v1.0 are
 complete; the GitHub Project has no open items.
 
 Added in the completion round: clear one account's website data (#50), still page picture under
 menus/dialogs (#65), mock mode removed from the desktop bundle (#66), memory per account (#46),
-screen sharing picker (#67), pre-release security review and fixes (#51), build-tool advisories
+pre-release security review and fixes (#51; the screen sharing picker #67 was withdrawn because
+Electron 45 lets legacy desktop capture bypass it), build-tool advisories
 reduced (#68), MIT licence and generated third-party notices (#3), long-term engineering principles
 (AGENTS.md § 13) and the extension guide (docs/development/EXTENDING.md).
 

@@ -125,9 +125,6 @@ export const commandSchemas = {
   'window:toggleFullscreen': empty,
 
   'prompt:respond': z.object({ promptId: id, allow: z.boolean(), remember: z.boolean() }),
-  'screen:sources': z.object({ promptId: id }),
-  /** `sourceId` null cancels; only a source offered for this prompt can be shared. */
-  'screen:share': z.object({ promptId: id, sourceId: text(256).nullable(), audio: z.boolean() }),
   'permissions:revoke': z.object({ accountId: id, origin: text(2048), permission: text(64) }),
   'notifications:enableWindows': empty,
   'notifications:disableWindows': empty,
@@ -180,7 +177,6 @@ interface CommandResults {
   'backup:chooseImport': ImportChoice
   'backup:applyImport': { status: 'imported' }
   'performance:memory': MemoryUsage
-  'screen:sources': ScreenSource[]
 }
 export type CommandResult<C extends CommandName> = C extends keyof CommandResults ? CommandResults[C] : void
 
@@ -215,17 +211,6 @@ export type PromptInfo =
       description: string
     }
   | { id: string; kind: 'external'; accountId: string; origin: string; url: string; protocol: string }
-  /** A website asks to share a screen or window (answered with the screen picker). */
-  | { id: string; kind: 'screen'; accountId: string; origin: string }
-
-/** A screen or window offered in the screen-sharing picker. */
-export interface ScreenSource {
-  id: string
-  name: string
-  kind: 'screen' | 'window'
-  /** JPEG preview as a data: URL, or empty when Windows provides none. */
-  thumbnail: string
-}
 
 export interface PermissionDecision {
   accountId: string

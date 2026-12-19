@@ -28,8 +28,7 @@ are developed on `develop` and published as a new version.
    isolation and without Node.js. A restricted notification-only preload never exposes the
    privileged UI bridge, files, account choices or arbitrary IPC.
 2. **Deny by default.** Permissions, devices, navigation outside the web and new windows of the
-   app's own UI are refused unless explicitly allowed; screen sharing needs a choice in a picker
-   every time.
+   app's own UI are refused unless explicitly allowed; screen capture is always refused.
 3. **One narrow, validated door** between the UI and the main process.
 4. **Everything stays on this computer.** No cloud, no account, no telemetry.
 5. **Verified, not assumed.** Security behaviour is tested in the running app (`tests/security`).
@@ -43,7 +42,7 @@ are developed on `develop` and published as a new version.
 | App interface | Served from the private origin `app://ui` (only files of the built UI); strict Content-Security-Policy as header and meta tag (scripts only from the app, no inline scripts, no frames, plugins or form submissions); the UI cannot navigate away or open windows; its preload script exposes only the typed `window.ze` bridge. | `src/bootstrap/app-protocol.ts`, `main-window.ts`, `vite.shared.ts` | `tests/security` |
 | UI ↔ main process messages | One channel. The sender must be the main window's top frame on the app origin; every payload is validated against a zod schema; unknown commands are rejected; internal errors are logged, not returned. | `src/infrastructure/ipc/command-server.ts`, `src/core/ipc/contract.ts` | `tests/security` |
 | Navigation | Pages may navigate only to `http:`/`https:` addresses; `file:` and other schemes are refused; the address bar accepts only web addresses; `<webview>` attachment is blocked everywhere. | `view-engine.ts`, `src/core/domain/navigation.ts` | `tests/security` |
-| Website permissions | Asked per account and website: notifications, camera, microphone (separately — allowing one never allows the other), location, reading the clipboard — optionally remembered and revocable in Settings › Website permissions. Screen sharing: a picker every time, never remembered; only an offered screen or window can be shared. Granted without asking: full screen, writing to the clipboard, pointer lock, encrypted-media playback. Everything else is denied, including device access (USB, HID, serial, Bluetooth) and requests from non-web origins. Client certificates are never sent. The app's own UI may only write to the clipboard. | `src/infrastructure/browser/permissions.ts`, `src/bootstrap/main.ts` | `tests/security`, end-to-end tests |
+| Website permissions | Asked per account and website: notifications, camera, microphone (separately — allowing one never allows the other), location, reading the clipboard — optionally remembered and revocable in Settings › Website permissions. Screen, window and tab capture is refused (`getDisplayMedia` and legacy desktop capture). Granted without asking: full screen, writing to the clipboard, pointer lock, encrypted-media playback. Everything else is denied, including device access (USB, HID, serial, Bluetooth) and requests from non-web origins. Client certificates are never sent. The app's own UI may only write to the clipboard. | `src/infrastructure/browser/permissions.ts`, `src/bootstrap/main.ts` | `tests/security`, end-to-end tests |
 | Popup windows | Built by the app from a fixed option set: always framed and closable, never full screen, kiosk, modal, transparent or always on top; size and position kept on screen; the website's host first in the title. | `view-engine.ts`, `src/core/domain/popup-bounds.ts` | `tests/security`, unit tests |
 | Links to other applications | `mailto:`, `tel:`, app links: confirmed every time, never remembered. Protocols abused to run code or internal to the app (`ms-msdt:`, `search-ms:`, `ms-officecmd:`, `ms-appinstaller:`, `shell:`, `file:`, `javascript:` and others) are never handed to Windows. | `permissions.ts` | `tests/security` |
 | Downloads | Saved to the Windows Downloads folder under a cleaned, unique name (folder parts and invalid characters removed; existing files never overwritten), with the Windows Mark of the Web. Files are opened only when you click *Open*. | `src/infrastructure/browser/downloads.ts`, `file-names.ts` | Unit and end-to-end tests |
@@ -110,7 +109,9 @@ contain local folder paths and internal account ids — check before sharing a l
   only with a new ZE Browser version, so keep it updated.
 - **Honest user agent:** ZE Browser does not disguise itself as Chrome; some sign-in providers
   (notably Google) may refuse it ([decision 0008](docs/decisions/0008-default-user-agent.md)).
-- **Screen sharing** keeps the sharing account awake until its page navigates or closes.
+- **Screen sharing is not available:** Electron 45 cannot restrict legacy desktop capture once screen
+  capture is allowed, so every capture request is refused (see the
+  [review record](docs/security/review-2026-12-19.md)). Use Chrome or Edge for calls that share a screen.
 - **Ad blocking** filters network requests only; it is a convenience, not a security boundary.
 - **Same account, same session:** all tabs and popups of one account share its session by design.
 - **Development builds** (`npm run dev`) enable developer tools; use the packaged app for real accounts.
