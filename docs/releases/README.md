@@ -17,15 +17,35 @@ that decision explicitly (record the delegation in PRODUCT.md and the release no
 Version numbers are independent: the application version, database schema version and
 configuration-backup version need not change together.
 
-## Build and verify
+## Standard path: the Release workflow
+
+Releases are built on a clean GitHub-hosted Windows runner by
+[`.github/workflows/release.yml`](../../.github/workflows/release.yml), so every release is
+reproducible from its tag and records its exact source commit.
+
+1. On `develop`: set the version (`npm version X.Y.Z --no-git-tag-version`), move the CHANGELOG
+   `[Unreleased]` entries to `[X.Y.Z] — date`, and add the release notes
+   `docs/releases/notes/vX.Y.Z.md` (copy the previous notes; keep the placeholders `__ZIP_SHA__`,
+   `__COMMIT__` and `__RUN_URL__`, which the workflow fills in).
+2. Run `npm run verify:release`, open a pull request to `main`, wait for CI, merge (merge commit).
+3. Tag the merge commit on `main` and push the tag:
+   `git tag -a vX.Y.Z <main-commit> -m "ZE Browser X.Y.Z"` and `git push origin refs/tags/vX.Y.Z`.
+4. The workflow checks that the tag matches `package.json`, runs the full release verification,
+   runs `npm run release:verify -- --for-publication` and creates a **draft** release with the ZIP,
+   manifest and `SHA256SUMS`.
+5. Download the draft's assets again and check them against `SHA256SUMS`; read the notes.
+6. Publish: `gh release edit vX.Y.Z --draft=false --latest`.
+
+## Local build (fallback)
 
 Use Windows Node.js 24 or newer and the committed lockfile. From WSL run npm with
-`scripts/win-npm.sh`.
+`scripts/win-npm.sh`. Git must be on the Windows `PATH`; otherwise the manifest cannot record the
+source commit and `--for-publication` refuses the artifacts.
 
 1. Start from a clean checkout of the approved source commit.
 2. Run `npm run setup` to install the locked dependencies and Electron runtime.
 3. Run **`npm run verify:release`**. Keep its actual test results and the source commit as release evidence.
-4. Verify the generated ZIP, release manifest and checksums with `npm run release:verify`.
+4. Verify the generated ZIP, release manifest and checksums with `npm run release:verify -- --for-publication`.
 5. Extract the ZIP into a writable folder outside the repository. Start it without Node.js or a
    development server, including from a path containing spaces and non-ASCII characters.
 6. Verify a portable update using a disposable existing configuration and website-session fixture.
@@ -52,29 +72,16 @@ For version `1.0.0`, attach the generated files together:
 A checksum detects corruption; it is **not** a publisher signature. The application accepts
 updates only from this repository over HTTPS and checks the release metadata before replacement.
 
-## Owner-gated tag and publication
+## After publication
 
-Only after owner approval:
-
-1. Confirm the exact source commit is on `main`, its CI passed, and the worktree is clean.
-2. Create and push an annotated tag that matches `package.json`, for example:
-   `git tag -a v1.0.0 <approved-commit> -m "ZE Browser 1.0.0"` and
-   `git push origin refs/tags/v1.0.0`.
-3. Create a draft release from that tag with the verified artifacts and reviewed release notes:
-
-```text
-gh release create v1.0.0 release/verified/ZE-Browser-1.0.0-portable-win-x64.zip release/verified/ZE-Browser-1.0.0-release.json release/verified/SHA256SUMS --verify-tag --draft --title "ZE Browser 1.0.0" --notes-file <reviewed-release-notes>
-```
-
-4. Verify the draft's tag, source commit, filenames, sizes and SHA-256 values against the local
-   artifacts. Download them again and verify their checksums.
-5. Ask the owner to approve publication. Publish through GitHub's release UI or
-   `gh release edit v1.0.0 --draft=false --latest`.
-6. Verify the public release API exposes the expected stable release and assets. Exercise
-   **Check for updates** from the preceding portable version.
-7. Update GitHub Project **Released Version** and Status = **Released** only for accepted
-   functionality actually included in this published build. A merged PR or closed issue is not
-   proof of release.
+1. Verify the public release API exposes the new stable release and its assets
+   (`gh api repos/ppaz0cush/ZEBrowser/releases/latest`). Exercise **Check for updates** from the
+   preceding portable version.
+2. Update GitHub Project **Released Version** and Status = **Released** only for accepted
+   functionality actually included in this published build; close those issues with a link to the
+   release. A merged PR or closed issue is not proof of release.
+3. Update the *Status and releases* section of the wiki page (AGENTS.md § 14).
+4. On `develop`, set the next development version (for example `X.Y+1.0-dev`) with the first change.
 
 Never replace published artifact contents silently. A correction needs a new version and release.
 
