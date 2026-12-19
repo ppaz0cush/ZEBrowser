@@ -18,7 +18,7 @@ Last update: 2026-12-19, v1.0.1 (updater fix) after the v1.0.0 completion under 
 
 ## Current phase
 
-**v1.0.0 — Stable personal release.** On 2026-12-19 the owner merged draft PR #69 and delegated
+**v1.0.1 — Stable personal release (current).** On 2026-12-19 the owner merged draft PR #69 and delegated
 completion: finish all backlog items, publish a release, close every issue, keep repository
 Markdown for agents and the wiki page for the owner. Decisions taken under that delegation are in
 PRODUCT.md (licence MIT, honest user agent, idea #46 included, #67 withdrawn for security). All milestones v0.1–v1.0 are
@@ -37,6 +37,10 @@ rejects redirects ("Redirect was cancelled"), so 1.0.0 could not check or downlo
 run in a filtered in-memory session (OpenSpec `fix-update-download-redirects`). The local release
 server redirects like GitHub; `npm run release:check-live` proves each publication against the
 real GitHub.
+
+State after the delegation (2026-12-19): releases v1.0.1 (latest) and v1.0.0 (marked superseded) are
+published; all 69 issues are closed (#67 as not planned, #74 = the updater fix) with project Status
+Released/Cancelled; milestones v0.1–v1.0 are closed; the wiki page *ZE Browser* describes 1.0.1.
 
 ## How to continue
 
