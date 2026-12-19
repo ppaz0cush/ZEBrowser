@@ -3,6 +3,9 @@ import { RELEASE_REPOSITORY } from '@core/domain/releases'
 
 export class UpdateError extends Error {}
 export const LATEST_RELEASE_URL = `https://api.github.com/repos/${RELEASE_REPOSITORY}/releases/latest`
+/** A connection that fails before any response (e.g. a network change) is retried once after this delay. */
+const RETRY_DELAY_MS = 500
+
 const CDN_HOSTS = new Set([
   'release-assets.githubusercontent.com',
   'objects.githubusercontent.com',
@@ -36,15 +39,7 @@ export class GitHubUpdateSource {
     for (let hop = 0; hop < 6; hop += 1) {
       if (!this.allowed(logical)) throw new UpdateError('GitHub redirected the update to an untrusted source.')
       const actual = this.testOrigin ? `${this.testOrigin}${logical.pathname}${logical.search}` : logical.toString()
-      const response = await net.fetch(actual, {
-        signal,
-        redirect: 'manual',
-        credentials: 'omit',
-        headers: {
-          'User-Agent': 'ZE-Browser',
-          Accept: logical.hostname === 'api.github.com' ? 'application/vnd.github+json' : 'application/octet-stream',
-        },
-      })
+      const response = await this.fetchOnce(actual, logical, signal)
       if ([301, 302, 303, 307, 308].includes(response.status)) {
         const next = response.headers.get('location')
         await response.body?.cancel()
@@ -55,6 +50,29 @@ export class GitHubUpdateSource {
       return response
     }
     throw new UpdateError('The update download redirected too many times.')
+  }
+
+  /**
+   * One GET request. Requests are idempotent, so a failure before any response (connection reset,
+   * network change) is retried once — like browsers do — unless the user's request was aborted.
+   */
+  private async fetchOnce(actual: string, logical: URL, signal: AbortSignal): Promise<Response> {
+    const init = {
+      signal,
+      redirect: 'manual' as const,
+      credentials: 'omit' as const,
+      headers: {
+        'User-Agent': 'ZE-Browser',
+        Accept: logical.hostname === 'api.github.com' ? 'application/vnd.github+json' : 'application/octet-stream',
+      },
+    }
+    try {
+      return await net.fetch(actual, init)
+    } catch (error) {
+      if (signal.aborted) throw error
+      await new Promise((done) => setTimeout(done, RETRY_DELAY_MS))
+      return net.fetch(actual, init)
+    }
   }
 
   private allowed(url: URL): boolean {

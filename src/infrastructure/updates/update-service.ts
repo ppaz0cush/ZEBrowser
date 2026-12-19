@@ -257,7 +257,8 @@ export class UpdateService {
         receivedBytes: 0,
       })
     } catch (error) {
-      this.deps.log.warn(`Manual update check failed (${error instanceof Error ? error.name : 'unknown error'})`)
+      // Messages name only the fixed GitHub endpoints, never personal data.
+      this.deps.log.warn(`Manual update check failed (${error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error'})`)
       this.set({
         status: 'error',
         canInstall: this.canInstall(),

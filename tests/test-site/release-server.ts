@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { ReleaseManifest } from '@core/domain/releases'
 
-export type ReleaseScenario = 'available' | 'none' | 'limited' | 'bad-manifest' | 'foreign' | 'bad-download'
+export type ReleaseScenario = 'available' | 'none' | 'limited' | 'bad-manifest' | 'foreign' | 'bad-download' | 'drop-first-connection'
 
 /** Local GitHub-shaped fixtures, not a backend or a public fake release. */
 export async function startReleaseServer(manifest: ReleaseManifest, zip: string | Buffer, scenario: ReleaseScenario = 'available') {
@@ -33,9 +33,16 @@ export async function startReleaseServer(manifest: ReleaseManifest, zip: string 
       },
     ],
   })
+  let dropped = false
   const server = createServer((request, response) => {
     const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname
     calls.push({ path, cookie: request.headers.cookie ?? null })
+    // A transient network failure: the very first connection is reset without any response.
+    if (mode === 'drop-first-connection' && !dropped) {
+      dropped = true
+      request.socket.destroy()
+      return
+    }
     if (path === '/repos/ppaz0cush/ZEBrowser/releases/latest') {
       response.statusCode = mode === 'none' ? 404 : mode === 'limited' ? 429 : 200
       response.setHeader('Content-Type', 'application/json')
