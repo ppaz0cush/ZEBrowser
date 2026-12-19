@@ -3,6 +3,7 @@ import { BACKUP_LIMITS, BACKUP_VERSION, createBackup, parseBackup } from '@core/
 import { normalizeUrl } from '@core/domain/navigation'
 import { DEFAULT_SETTINGS, type WorkspaceConfig } from '@core/domain/types'
 import { commandSchemas } from '@core/ipc/contract'
+import { notificationRequestSchema } from '@core/ipc/notifications'
 import { uniquePath } from '@infra/browser/file-names'
 
 /**
@@ -93,5 +94,25 @@ describe('commands from the app UI', () => {
     expect(commandSchemas['account:add'].safeParse({ draft: svg }).success).toBe(false)
     expect(commandSchemas['state:get'].safeParse({ extra: true }).success).toBe(false)
     expect(commandSchemas['settings:update'].safeParse({ patch: { sleepAfterMinutes: -1 } }).success).toBe(false)
+  })
+
+  describe('website notification input', () => {
+    it('is bounded and cannot supply account identifiers, files or native toast XML', () => {
+      const request = {
+        token: 'b660f538-0b26-468b-a916-82d451454ccf',
+        clientId: '1',
+        title: 'Inbox',
+        body: 'A new message',
+        tag: 'inbox',
+        silent: false,
+        requireInteraction: false,
+      }
+      expect(notificationRequestSchema.safeParse(request).success).toBe(true)
+      expect(notificationRequestSchema.safeParse({ ...request, accountId: 'other-account' }).success).toBe(false)
+      expect(notificationRequestSchema.safeParse({ ...request, icon: 'file:///private.txt' }).success).toBe(false)
+      expect(notificationRequestSchema.safeParse({ ...request, toastXml: '<toast/>' }).success).toBe(false)
+      expect(notificationRequestSchema.safeParse({ ...request, title: 'x'.repeat(257) }).success).toBe(false)
+      expect(notificationRequestSchema.safeParse({ ...request, token: 'forged' }).success).toBe(false)
+    })
   })
 })

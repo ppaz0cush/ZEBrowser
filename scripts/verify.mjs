@@ -4,6 +4,10 @@ import { spawnSync } from 'node:child_process'
 
 const release = process.argv.includes('--release')
 const steps = [
+  ...(release ? [['Personal-data guard', 'node scripts/check-package-target.mjs']] : []),
+  ...(release
+    ? [['PowerShell syntax', 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/check-powershell.ps1']]
+    : []),
   ['Formatting', 'npx prettier --check .'],
   ['Lint and architecture boundaries', 'npm run lint'],
   ['Type check', 'npm run typecheck'],

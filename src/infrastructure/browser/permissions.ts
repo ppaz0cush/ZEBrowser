@@ -58,6 +58,7 @@ export interface PermissionControllerDeps {
   beforeRemember: () => void
   /** The user's notification preferences (app-wide switch and the account's setting). */
   allowsNotifications: (accountId: string) => boolean
+  hasNotificationBridge: (contents: WebContents) => boolean
   onChange: () => void
 }
 
@@ -70,6 +71,7 @@ export class PermissionController {
   private readonly prompts: PendingPrompt[] = []
   /** Pages currently allowed to use camera/microphone (protects them from automatic sleeping). */
   private readonly capturing = new Map<number, string>()
+  private readonly notificationGrants = new Map<number, { accountId: string; origin: string }>()
 
   constructor(private readonly deps: PermissionControllerDeps) {}
 
@@ -86,11 +88,19 @@ export class PermissionController {
       const describe = ASKABLE[permission]
       if (!describe || !origin.startsWith('http')) return callback(false)
       // Pop-ups switched off by the user: denied without asking.
-      if (permission === 'notifications' && !this.deps.allowsNotifications(accountId)) return callback(false)
+      if (
+        permission === 'notifications' &&
+        (!this.deps.allowsNotifications(accountId) ||
+          !this.deps.hasNotificationBridge(contents) ||
+          origin !== originOf(contents.getURL()) ||
+          ('isMainFrame' in details && !details.isMainFrame))
+      )
+        return callback(false)
       const mediaTypes = 'mediaTypes' in details && Array.isArray(details.mediaTypes) ? (details.mediaTypes as string[]) : []
       const remembered = this.deps.store.get(accountId, origin, permission)
       const decide = (allow: boolean) => {
         if (allow && permission === 'media') this.capturing.set(contents.id, accountId)
+        if (allow && permission === 'notifications') this.notificationGrants.set(contents.id, { accountId, origin })
         callback(allow)
       }
       if (remembered !== undefined) return decide(remembered)
@@ -106,11 +116,12 @@ export class PermissionController {
         },
       )
     })
-    ses.setPermissionCheckHandler((_contents, permission, requestingOrigin) => {
+    ses.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => {
       if (ALWAYS_ALLOWED.has(permission)) return true
       if (!ASKABLE[permission]) return false
       // Also consulted when a page shows a notification, so earlier permission no longer applies.
-      if (permission === 'notifications' && !this.deps.allowsNotifications(accountId)) return false
+      if (permission === 'notifications')
+        return details.isMainFrame && contents !== null && this.canNotify(contents, accountId, originOf(requestingOrigin))
       return this.deps.store.get(accountId, originOf(requestingOrigin), permission) === true
     })
     ses.setDevicePermissionHandler(() => false)
@@ -133,14 +144,32 @@ export class PermissionController {
     return [...this.capturing.values()].includes(accountId)
   }
 
+  canNotify(contents: WebContents, accountId: string, origin: string): boolean {
+    if (!this.deps.allowsNotifications(accountId) || !this.deps.hasNotificationBridge(contents)) return false
+    const remembered = this.deps.store.get(accountId, origin, 'notifications')
+    if (remembered !== undefined) return remembered
+    const grant = this.notificationGrants.get(contents.id)
+    return grant?.accountId === accountId && grant.origin === origin
+  }
+
+  revoke(accountId: string, origin: string, permission: string): void {
+    this.deps.store.revoke(accountId, origin, permission)
+    if (permission === 'notifications')
+      for (const [id, grant] of this.notificationGrants) {
+        if (grant.accountId === accountId && grant.origin === origin) this.notificationGrants.delete(id)
+      }
+  }
+
   /** A page navigated away or closed: its camera/microphone use ended. */
   pageReset(webContentsId: number): void {
     this.capturing.delete(webContentsId)
+    this.notificationGrants.delete(webContentsId)
   }
 
   /** Denies and removes prompts of pages that are gone. */
   dropForPage(webContentsId: number): void {
     this.capturing.delete(webContentsId)
+    this.notificationGrants.delete(webContentsId)
     const dropped = this.prompts.filter((prompt) => prompt.webContentsId === webContentsId)
     if (dropped.length === 0) return
     for (const prompt of dropped) {
@@ -153,6 +182,7 @@ export class PermissionController {
   forgetAccount(accountId: string): void {
     for (const prompt of this.prompts.filter((item) => item.info.accountId === accountId)) this.respond(prompt.info.id, false, false)
     this.deps.store.forgetAccount(accountId)
+    for (const [id, grant] of this.notificationGrants) if (grant.accountId === accountId) this.notificationGrants.delete(id)
   }
 
   /** Asks before handing a link to another application (mailto:, tel:, zalo:, …). */

@@ -23,6 +23,8 @@ export type ShortcutIntent =
   | { type: 'zoom'; action: 'in' | 'out' | 'reset' }
   | { type: 'settings' }
   | { type: 'toggle-fullscreen' }
+  /** A notification activated an account in the main process. */
+  | { type: 'show-browser' }
 
 export interface KeyInput {
   /** DOM `KeyboardEvent.key` value (Electron's `Input.key` uses the same names). */

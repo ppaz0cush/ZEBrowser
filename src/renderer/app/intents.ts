@@ -12,6 +12,18 @@ import { orderedAccounts, useWorkspace } from '@/state/workspace-store'
 export function executeIntent(intent: ShortcutIntent): boolean {
   const ui = useUi.getState()
   const ws = useWorkspace.getState()
+  if (intent.type === 'show-browser') {
+    if (ui.accountDialog || ui.deleteAccountId || ui.deleteGroupId || ui.hasUnsavedChanges) {
+      ui.toast('Account opened. Finish editing to show its page.')
+    } else {
+      ui.closeSettings()
+      ui.setFilterOpen(false)
+      requestAnimationFrame(() => {
+        void bridge?.invoke('view:focusPage', {})
+      })
+    }
+    return true
+  }
   if (ui.accountDialog || ui.deleteAccountId || ui.deleteGroupId) return false
   if (intent.type === 'settings') {
     ui.openSettings()

@@ -18,7 +18,10 @@ export default defineConfig({
     build: {
       outDir: fromRoot('out/preload'),
       // Sandboxed preload scripts must be CommonJS.
-      rolldownOptions: { input: { index: fromRoot('src/preload/index.ts') }, output: { format: 'cjs', entryFileNames: '[name].cjs' } },
+      rolldownOptions: {
+        input: { index: fromRoot('src/preload/index.ts'), notifications: fromRoot('src/preload/notifications.ts') },
+        output: { format: 'cjs', entryFileNames: '[name].cjs' },
+      },
     },
   },
   renderer: {

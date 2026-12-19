@@ -30,6 +30,10 @@ jobs:
         run: node node_modules/electron/install.js
       - name: Formatting
         run: npx prettier --check .
+      - name: Portable target ownership
+        run: node scripts/check-package-target.mjs
+      - name: PowerShell syntax
+        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/check-powershell.ps1
       - name: Lint and architecture boundaries
         run: npm run lint
       - name: Type check

@@ -11,6 +11,7 @@ export interface TestSite {
   origin: string
   url(path: string): string
   close(): Promise<void>
+  requests: { path: string; user: string | null }[]
 }
 
 const page = (title: string, body: string, head = '') => `<!doctype html>
@@ -235,7 +236,10 @@ document.body.dataset.ready = '1'
 }
 
 export async function startTestSite(port = 0): Promise<TestSite> {
+  const requests: TestSite['requests'] = []
   const server = createServer((request, response) => {
+    const user = /(?:^|;\s*)user=([^;]*)/u.exec(request.headers.cookie ?? '')
+    requests.push({ path: request.url ?? '/', user: user ? decodeURIComponent(user[1]) : null })
     handle(request, response).catch((error: unknown) => send(response, 500, String(error)))
   })
   await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve))
@@ -243,6 +247,7 @@ export async function startTestSite(port = 0): Promise<TestSite> {
   const origin = `http://127.0.0.1:${actual}`
   return {
     origin,
+    requests,
     url: (path) => `${origin}${path}`,
     close: () =>
       new Promise((resolve) => {

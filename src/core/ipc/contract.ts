@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { ACCOUNT_COLORS, SIDEBAR_WIDTH, SITE_ICONS, type AccountId, type AccountSession, type WorkspaceConfig } from '../domain/types'
 import { BACKUP_LIMITS } from '../domain/backup'
 import type { ShortcutIntent } from '../shortcuts'
+import type { DesktopNotificationStatus } from './notifications'
+import type { UpdateState } from './updates'
 
 /**
  * Typed contract between the UI (renderer) and the main process.
@@ -112,6 +114,8 @@ export const commandSchemas = {
 
   'prompt:respond': z.object({ promptId: id, allow: z.boolean(), remember: z.boolean() }),
   'permissions:revoke': z.object({ accountId: id, origin: text(2048), permission: text(64) }),
+  'notifications:enableWindows': empty,
+  'notifications:disableWindows': empty,
 
   'download:open': z.object({ downloadId: id }),
   'download:showInFolder': z.object({ downloadId: id }),
@@ -124,6 +128,9 @@ export const commandSchemas = {
 
   'adblock:update': empty,
   'app:openDataFolder': empty,
+  'updates:check': empty,
+  'updates:install': empty,
+  'updates:openRelease': empty,
 } as const
 
 export type CommandName = keyof typeof commandSchemas
@@ -237,6 +244,8 @@ export interface AppState {
   zoomPercent: number
   fullscreen: boolean
   adblock: AdblockState
+  notificationStatus: DesktopNotificationStatus
+  updates: UpdateState
   app: AppInfo
 }
 

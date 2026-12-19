@@ -2,48 +2,83 @@
 //   release/ZE Browser/                     portable folder (Start.bat, Update.bat, app/, README.txt)
 //   release/ZE-Browser-<version>-portable-win-x64.zip
 // Personal data is never part of the package: the app creates "data/" next to "app/" at first start.
-import { execSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { releaseFileNames } from '../src/core/domain/releases.ts'
+import { verifyReleaseArtifacts, writeReleaseArtifacts } from './release-artifacts.mjs'
+import { assertPackageTarget } from './package-target.mjs'
 
 const NAME = 'ZE Browser'
 const version = JSON.parse(readFileSync('package.json', 'utf8')).version
-const run = (command) => execSync(command, { stdio: 'inherit' })
-
-// The build replaces release/. If ZE Browser was started from there, a folder in it now holds
-// personal data (logins, settings): never delete it.
-const usedData = existsSync('release')
-  ? readdirSync('release', { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => join('release', entry.name, 'data'))
-      .filter((folder) => existsSync(folder))
-  : []
-if (usedData.length > 0) {
-  console.error(
-    `\n${resolve(usedData[0])} contains personal data: ZE Browser was started from the build folder.\n` +
-      'Move that folder out of "release" (for example to D:\\Apps), then build again. To bring a moved copy\n' +
-      'up to date, drag the new ZIP onto its Update.bat. The build never deletes personal data.\n',
-  )
-  process.exit(1)
+const args = process.argv.slice(2)
+const outputIndex = args.indexOf('--output-dir')
+const output = resolve(outputIndex >= 0 ? args[outputIndex + 1] : 'release/verified')
+const portable = join(output, NAME)
+const names = releaseFileNames(version)
+const run = (executable, arguments_) => {
+  const result = spawnSync(executable, arguments_, { stdio: 'inherit' })
+  if (result.error) throw result.error
+  if (result.status !== 0) throw new Error(`Build step failed (${executable}, exit ${result.status}).`)
 }
-for (const folder of ['dist', 'release']) rmSync(folder, { recursive: true, force: true })
-run('npx electron-vite build')
-run('npx electron-builder --win dir --x64 --publish never')
+const npm = process.env.npm_execpath
+if (!npm) throw new Error('Run packaging through npm run package.')
 
-const unpacked = join('dist', 'win-unpacked')
-if (!existsSync(join(unpacked, `${NAME}.exe`))) throw new Error(`${NAME}.exe was not built`)
-const portable = join('release', NAME)
-mkdirSync(portable, { recursive: true })
-cpSync(unpacked, join(portable, 'app'), { recursive: true })
-cpSync(join('resources', 'portable'), portable, { recursive: true })
-writeFileSync(join(portable, 'VERSION.txt'), `${version}\n`)
+assertPackageTarget(output)
+mkdirSync(output, { recursive: true })
+const staging = mkdtempSync(join(tmpdir(), 'ze-package-'))
+try {
+  run(process.execPath, [npm, 'exec', '--offline', '--', 'electron-vite', 'build'])
+  run(process.execPath, [
+    npm,
+    'exec',
+    '--offline',
+    '--',
+    'electron-builder',
+    '--win',
+    'dir',
+    '--x64',
+    '--publish',
+    'never',
+    `--config.directories.output=${join(staging, 'builder')}`,
+  ])
 
-const zip = join('release', `ZE-Browser-${version}-portable-win-x64.zip`)
-run(`tar.exe -a -c -f "${zip}" -C release "${NAME}"`)
-const megabytes = (statSync(zip).size / 1024 / 1024).toFixed(1)
+  const unpacked = join(staging, 'builder', 'win-unpacked')
+  if (!existsSync(join(unpacked, `${NAME}.exe`))) throw new Error(`${NAME}.exe was not built`)
+  const assembled = join(staging, NAME)
+  mkdirSync(assembled)
+  cpSync(unpacked, join(assembled, 'app'), { recursive: true })
+  cpSync(join('resources', 'portable'), assembled, { recursive: true })
+  writeFileSync(join(assembled, 'VERSION.txt'), `${version}\n`)
 
-if (process.argv.includes('--smoke-test')) run(`node scripts/smoke-portable.mjs "${zip}"`)
+  const zip = join(output, names.zip)
+  const partial = `${zip}.partial`
+  rmSync(partial, { force: true })
+  run('powershell.exe', [
+    '-NoProfile',
+    '-NonInteractive',
+    '-ExecutionPolicy',
+    'Bypass',
+    '-File',
+    resolve('scripts/zip-portable.ps1'),
+    '-Source',
+    assembled,
+    '-Destination',
+    partial,
+  ])
+  renameSync(partial, zip)
+  rmSync(portable, { recursive: true, force: true })
+  cpSync(assembled, portable, { recursive: true })
+  await writeReleaseArtifacts(output, version)
+  await verifyReleaseArtifacts(output, version)
+  const megabytes = (statSync(zip).size / 1024 / 1024).toFixed(1)
 
-console.log(`\nPortable app:  ${resolve(portable)}`)
-console.log(`ZIP (${megabytes} MB): ${resolve(zip)}`)
-console.log('Start it with Start.bat in the portable folder.')
+  if (args.includes('--smoke-test')) run(process.execPath, [resolve('scripts/smoke-portable.mjs'), zip])
+
+  console.log(`\nPortable app:  ${resolve(portable)}`)
+  console.log(`ZIP (${megabytes} MB): ${resolve(zip)}`)
+  console.log('Start it with Start.bat in the portable folder.')
+} finally {
+  rmSync(staging, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+}

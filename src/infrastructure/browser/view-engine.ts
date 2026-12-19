@@ -244,6 +244,15 @@ export class ViewEngine implements BrowserEngine {
     return this.htmlFullscreen !== null
   }
 
+  /** Download and restart is explicit consent to close pages; ordinary closes retain their prompts. */
+  prepareForRestart(): void {
+    const contents = [
+      ...[...this.pages.values()].map((page) => page.view.webContents),
+      ...[...this.popups.values()].flatMap((windows) => [...windows].map((window) => window.webContents)),
+    ]
+    for (const page of contents) if (!page.isDestroyed()) page.once('will-prevent-unload', (event) => event.preventDefault())
+  }
+
   /** Test and diagnostics helper: tab id of a page. */
   tabOf(contents: WebContents): TabId | undefined {
     return [...this.pages.values()].find((page) => page.view.webContents === contents)?.tabId

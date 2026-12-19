@@ -6,4 +6,5 @@ set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo_win="$(wslpath -w "$repo")"
 cd /mnt/c
-exec cmd.exe /d /c "set PATH=%LOCALAPPDATA%\\Programs\\nodejs;%ProgramFiles%\\nodejs;%PATH% && cd /d \"$repo_win\" && npm $*"
+# cmd's cd accepts spaces without quotes; embedded quotes are escaped incorrectly by WSL.
+exec cmd.exe /d /c "set PATH=%LOCALAPPDATA%\\Programs\\nodejs;%ProgramFiles%\\nodejs;%PATH% && cd /d $repo_win && npm $*"

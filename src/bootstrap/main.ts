@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { join } from 'node:path'
+import { existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { app, dialog, Menu, session, shell, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { originOf } from '@core/domain/navigation'
 import { IPC_CHANNELS } from '@core/ipc/channels'
@@ -9,6 +10,7 @@ import { WorkspaceError, WorkspaceService } from '@modules/workspace/workspace-s
 import { AdblockService } from '@infra/adblock/adblock-service'
 import { BackupService } from '@infra/backup/backup-service'
 import { AccountSessions } from '@infra/browser/account-sessions'
+import { AccountNotifications, notificationIdentity, NotificationSetupError } from '@infra/browser/notifications'
 import { DownloadManager } from '@infra/browser/downloads'
 import { PermissionController } from '@infra/browser/permissions'
 import { ProfileCleaner } from '@infra/browser/profile-cleaner'
@@ -23,6 +25,8 @@ import { MetaStore, PendingDeletions, PermissionStore } from '@infra/persistence
 import { loadWorkspace, SqliteWorkspaceRepository } from '@infra/persistence/workspace-repository'
 import { prepareDataPaths, resolveDataRoot, type DataPaths } from '@infra/platform/data-paths'
 import { createLogger, type Logger } from '@infra/platform/logger'
+import { GitHubUpdateSource, UpdateError } from '@infra/updates/github-source'
+import { UpdateService } from '@infra/updates/update-service'
 import { registerAppScheme, serveUi, UI_ORIGIN } from './app-protocol'
 import { captureWindowState, createMainWindow, titleBarOverlay, windowBackground, type WindowState } from './main-window'
 
@@ -50,6 +54,16 @@ function testRecoveryChoice(): (() => RecoveryChoice) | null {
 /** Paths and single-instance lock must be settled before Chromium touches any storage. */
 function preparePaths(): DataPaths | null {
   try {
+    if (app.isPackaged) {
+      const portableRoot = dirname(dirname(process.execPath))
+      if (existsSync(join(portableRoot, '.ze-update-journal')) || existsSync(join(portableRoot, '.ze-update-lock'))) {
+        fail(
+          'ZE Browser update in progress',
+          'An update is running or needs recovery. Start ZE Browser with Start.bat after the update finishes. Your data has not been reset.',
+        )
+        return null
+      }
+    }
     const { root, profile } = resolveDataRoot({
       argv: process.argv,
       env: process.env,
@@ -58,6 +72,11 @@ function preparePaths(): DataPaths | null {
       appPath: app.getAppPath(),
     })
     const paths = prepareDataPaths(root, profile)
+    if (process.platform === 'win32') {
+      const identity = notificationIdentity(paths.root)
+      app.setAppUserModelId(identity.appId)
+      app.setToastActivatorCLSID(identity.clsid)
+    }
     app.setPath('userData', paths.browser)
     app.setPath('sessionData', paths.browser)
     app.setPath('crashDumps', join(paths.root, 'crash-dumps'))
@@ -70,7 +89,6 @@ function preparePaths(): DataPaths | null {
 }
 
 registerAppScheme()
-if (process.platform === 'win32') app.setAppUserModelId('ZE Browser')
 if (TEST_MODE) {
   app.commandLine.appendSwitch('disable-renderer-backgrounding')
   app.commandLine.appendSwitch('disable-background-timer-throttling')
@@ -139,6 +157,7 @@ async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void
 
   let publisher: StatePublisher | null = null
   let workspace: WorkspaceService | null = null
+  let notifications: AccountNotifications | null = null
   const changed = () => publisher?.schedule()
   const notify = (notice: Notice) => {
     if (!ui.isDestroyed()) ui.send(IPC_CHANNELS.notice, notice)
@@ -155,6 +174,7 @@ async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void
     newPromptId: () => newId('prompt'),
     beforeRemember: () => workspace?.saveIfDirty(),
     allowsNotifications: (accountId) => workspace?.allowsNotificationPopups(accountId) ?? false,
+    hasNotificationBridge: (contents) => notifications?.isRegistered(contents) ?? false,
     onChange: changed,
   })
   const downloads = new DownloadManager({
@@ -191,7 +211,10 @@ async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void
     isDownloading: (accountId) => downloads.isDownloading(accountId),
     isCapturing: (accountId) => permissions.isCapturing(accountId),
     pageReset: (id) => permissions.pageReset(id),
-    pageGone: (id) => permissions.dropForPage(id),
+    pageGone: (id) => {
+      permissions.dropForPage(id)
+      notifications?.pageGone(id)
+    },
     askExternal: (contents, accountId, url) =>
       permissions.askExternal(contents, accountId, originOf(contents.getURL()), url, (allow) => {
         if (allow) void shell.openExternal(url)
@@ -209,7 +232,49 @@ async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void
   })
   workspace = service
   engine.setEvents(service)
+  const accountNotifications = new AccountNotifications({
+    window,
+    preload: join(import.meta.dirname, '../preload/notifications.cjs'),
+    dataRoot: paths.root,
+    meta,
+    log,
+    account: (id) => service.getAccount(id),
+    canNotify: (contents, accountId, origin) => permissions.canNotify(contents, accountId, origin),
+    allowsPopups: (accountId) => service.allowsNotificationPopups(accountId),
+    tabOf: (contents) => engine.tabOf(contents),
+    activate: (accountId, tabId) => {
+      const account = service.getAccount(accountId)
+      const group = service.getConfig().groups.find((item) => item.id === account?.groupId)
+      if (group?.collapsed) service.toggleGroup(group.id)
+      service.selectAccount(accountId)
+      if (tabId && service.accountOfTab(tabId) === accountId) service.selectTab(accountId, tabId)
+      sendIntent({ type: 'show-browser' })
+    },
+    onChange: changed,
+    notify: (message) => notify({ message, tone: 'error' }),
+  })
+  notifications = accountNotifications
+  sessions.use((ses, accountId) => accountNotifications.configure(ses, accountId))
+  await accountNotifications.initialize()
   const backups = new BackupService({ window, workspace: service, backupsDir: paths.backups, newToken: () => newId('import'), log })
+  const updates = new UpdateService({
+    version: app.getVersion(),
+    isPackaged: app.isPackaged,
+    paths,
+    source: new GitHubUpdateSource(TEST_MODE ? process.env.ZE_UPDATE_TEST_SERVER : undefined),
+    log,
+    onChange: changed,
+    isBusy: () =>
+      sessions.all().some(([accountId]) => {
+        const activity = engine.activity(accountId)
+        return activity.capturing || activity.downloading
+      }),
+    quit: () => {
+      engine.prepareForRestart()
+      app.quit()
+    },
+  })
+  const updateOutcome = updates.consumeOutcome()
 
   const appInfo: AppInfo = {
     version: app.getVersion(),
@@ -231,6 +296,8 @@ async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void
       zoomPercent: engine.zoomPercent(),
       fullscreen: !window.isDestroyed() && window.isFullScreen(),
       adblock: adblock.state(),
+      notificationStatus: accountNotifications.status(),
+      updates: updates.state(),
       app: appInfo,
     }),
     () => service.getConfigRevision(),
@@ -257,6 +324,7 @@ async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void
     }
   }
   service.onChange((change) => {
+    accountNotifications.reconcile()
     statePublisher.schedule()
     if ((change.persist || change.config) && !saveTimer) saveTimer = setTimeout(save, SAVE_DELAY_MS)
   })
@@ -309,9 +377,12 @@ async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void
     'window:toggleFullscreen': () => window.setFullScreen(!window.isFullScreen()),
     'prompt:respond': ({ promptId, allow, remember }) => permissions.respond(promptId, allow, remember),
     'permissions:revoke': ({ accountId, origin, permission }) => {
-      permissionStore.revoke(accountId, origin, permission)
+      permissions.revoke(accountId, origin, permission)
+      if (permission === 'notifications') accountNotifications.revoke(accountId, origin)
       changed()
     },
+    'notifications:enableWindows': () => accountNotifications.enableWindows(),
+    'notifications:disableWindows': () => accountNotifications.disableWindows(),
     'download:open': ({ downloadId }) => downloads.open(downloadId),
     'download:showInFolder': ({ downloadId }) => downloads.showInFolder(downloadId),
     'download:cancel': ({ downloadId }) => downloads.cancel(downloadId),
@@ -323,8 +394,19 @@ async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void
     'app:openDataFolder': async () => {
       await shell.openPath(paths.root)
     },
+    'updates:check': () => updates.check(),
+    'updates:install': () => updates.install(),
+    'updates:openRelease': async () => {
+      await shell.openExternal(updates.releasePage())
+    },
   }
-  registerCommandServer({ isTrustedSender, handlers, isUserError: (error): error is Error => error instanceof WorkspaceError, log })
+  registerCommandServer({
+    isTrustedSender,
+    handlers,
+    isUserError: (error): error is Error =>
+      error instanceof WorkspaceError || error instanceof NotificationSetupError || error instanceof UpdateError,
+    log,
+  })
 
   window.on('enter-full-screen', changed)
   window.on('leave-full-screen', changed)
@@ -347,6 +429,7 @@ async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void
   await window.loadURL(DEV_RENDERER_URL ?? `${UI_ORIGIN}/index.html`)
   service.start()
   log.info('ui-ready')
+  if (updateOutcome) notify({ message: updateOutcome.message, tone: updateOutcome.status === 'updated' ? 'success' : 'error' })
 
   const sleepTimer = setInterval(() => {
     const slept = service.sleepIdleAccounts()
@@ -364,6 +447,7 @@ async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void
     } catch (error) {
       log.warn('flushing website data failed', error)
     }
+    accountNotifications.dispose()
     db.close()
     log.info('ZE Browser closed')
   }
