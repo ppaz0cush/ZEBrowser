@@ -6,6 +6,21 @@ versions follow the milestones in the GitHub Project. Releases:
 
 ## [Unreleased]
 
+## [1.0.1] — 2026-12-19
+
+### Fixed
+- **Check for updates** and **Download and restart** work with the real GitHub Releases. GitHub
+  serves release files through a redirect to its download servers, which 1.0.0 could not follow
+  ("Could not check GitHub Releases"). Update requests now follow it in a separate in-memory
+  session that checks every redirect hop: only GitHub's release API, this project's release
+  downloads and GitHub's download servers are contacted, over HTTPS.
+- Slow connections: the update download no longer fails after 5 minutes (a 159 MB release needs
+  more than 4 Mbit/s for that); it stops only when no data arrives for 60 seconds.
+
+### Upgrading from 1.0.0
+- The updater of 1.0.0 cannot download releases: close ZE Browser and drag the 1.0.1 ZIP onto
+  `Update.bat` once. Accounts, logins and settings are kept.
+
 ## [1.0.0] — 2026-12-19
 
 First stable personal release: all milestones v0.1–v1.0 of the GitHub Project are complete.

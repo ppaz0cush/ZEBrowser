@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   assertPublicationReady,
   compareVersions,
+  isTrustedUpdateUrl,
   parsePublishedRelease,
   releaseManifestSchema,
   validateReleaseManifest,
@@ -69,5 +70,27 @@ describe('trusted portable releases', () => {
     expect(() => assertPublicationReady(releaseManifestSchema.parse({ ...manifest, source: { commit: null, dirty: true } }))).toThrow(
       'clean',
     )
+  })
+})
+
+describe('trusted update addresses', () => {
+  it('admits only the release API, this repository’s downloads and GitHub’s download CDN over HTTPS', () => {
+    const trusted = [
+      'https://api.github.com/repos/ppaz0cush/ZEBrowser/releases/latest',
+      'https://github.com/ppaz0cush/ZEBrowser/releases/download/v1.0.1/ZE-Browser-1.0.1-release.json',
+      'https://release-assets.githubusercontent.com/github-production-release-asset/1/abc?sig=x',
+      'https://objects.githubusercontent.com/github-production-release-asset-2e65be/1/abc',
+    ]
+    const untrusted = [
+      'http://github.com/ppaz0cush/ZEBrowser/releases/download/v1.0.1/a.zip',
+      'https://github.com/someone/else/releases/download/v1/a.zip',
+      'https://api.github.com/repos/ppaz0cush/ZEBrowser/releases',
+      'https://example.com/a.zip',
+      'https://user:secret@release-assets.githubusercontent.com/a',
+      'https://release-assets.githubusercontent.com:8443/a',
+      'https://githubusercontent.com.evil.example/a',
+    ]
+    for (const url of trusted) expect(isTrustedUpdateUrl(new URL(url)), url).toBe(true)
+    for (const url of untrusted) expect(isTrustedUpdateUrl(new URL(url)), url).toBe(false)
   })
 })

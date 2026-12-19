@@ -7,6 +7,26 @@ const VERSION =
 
 export class ReleaseValidationError extends Error {}
 
+/** GitHub's download CDN hosts that release assets redirect to. */
+export const RELEASE_CDN_HOSTS: ReadonlySet<string> = new Set([
+  'release-assets.githubusercontent.com',
+  'objects.githubusercontent.com',
+  'github-releases.githubusercontent.com',
+])
+
+export const LATEST_RELEASE_API_URL = `https://api.github.com/repos/${RELEASE_REPOSITORY}/releases/latest`
+
+/**
+ * Addresses the updater may contact — the first request and every redirect hop: HTTPS only, no
+ * credentials or ports, the fixed release API, this repository's release downloads, GitHub's CDN.
+ */
+export function isTrustedUpdateUrl(url: URL): boolean {
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || url.hash) return false
+  if (url.hostname === 'api.github.com') return url.toString() === LATEST_RELEASE_API_URL
+  if (url.hostname === 'github.com') return url.pathname.startsWith(`/${RELEASE_REPOSITORY}/releases/download/`)
+  return RELEASE_CDN_HOSTS.has(url.hostname)
+}
+
 export function parseVersion(value: string) {
   const match = value.length <= 128 ? VERSION.exec(value) : null
   if (!match || match[4]?.split('.').some((part) => /^\d+$/u.test(part) && part.length > 1 && part.startsWith('0'))) {

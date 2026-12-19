@@ -49,7 +49,7 @@ are developed on `develop` and published as a new version.
 | Imports | Configuration files are size-limited and validated (format, version, ids used as folder names, addresses, pictures) before a preview is shown; session data in a file is ignored. | `src/core/domain/backup.ts` | Unit and end-to-end tests |
 | Electron binary | Fuses: run-as-Node off, `NODE_OPTIONS` ignored, `--inspect` arguments ignored, cookie encryption on, app code only from the asar archive, no extra privileges for `file://`. Remote-debugging switches are refused outside automated tests; electron-log's IPC channel is closed. | `electron-builder.yml`, `src/bootstrap/main.ts`, `logger.ts` | Portable fixture checks, unmodified-binary smoke test, `tests/security` |
 | Website notifications | Strict bounded messages and per-document tokens; account/origin derived from the main-frame sender and session. Permission/preferences are rechecked. No image paths or toast XML are accepted from websites; notification bodies are not logged or stored in the application database. Unsupported frames/workers are denied. | `notifications.ts`, `permissions.ts`, `src/preload/notifications.ts` | Unit, security, native routing and hardened portable tests |
-| Portable updates | Fixed official GitHub release source, HTTPS redirects to allowed GitHub hosts, no website cookies, bounded metadata and SHA-256 checks. Archive traversal, duplicates, links, device names, data and excessive size are refused. Exclusive update lock/journal, same-volume replacement and recoverable wrapper rollback preserve personal data. | `src/infrastructure/updates`, `resources/portable/tools/update.ps1` | Unit, integration and real portable-update tests |
+| Portable updates | Fixed official GitHub release source; requests in a dedicated in-memory session whose request filter checks every redirect hop (only the release API, this repository's release downloads and GitHub's download CDN, HTTPS), no website cookies, bounded metadata and SHA-256 checks. Archive traversal, duplicates, links, device names, data and excessive size are refused. Exclusive update lock/journal, same-volume replacement and recoverable wrapper rollback preserve personal data. | `src/infrastructure/updates`, `resources/portable/tools/update.ps1` | Unit, integration and real portable-update tests |
 | Data locality | All data in the data folder next to the app; development and tests use separate folders; an account's login data is deleted with the account. | `src/infrastructure/platform/data-paths.ts`, `profile-cleaner.ts` | Unit, end-to-end and portable smoke tests |
 
 ## Credentials
@@ -83,7 +83,7 @@ Network traffic:
 | Website icons (favicons) | When a page announces its icon | Fetched through the same account's session |
 | `raw.githubusercontent.com` — Ghostery adblocker repository (EasyList, EasyPrivacy, Peter Lowe's list, uBlock Origin filters, and the stand-in scripts and images used by redirect rules) | When ad blocking is on and no lists are cached, when the cache is older than 7 days, or when you click *Update now* | Not sent through an account session (no account cookies); an HTTP error never replaces cached lists |
 | Your default browser or another application | Only when you choose *Open link in default browser* or confirm a link to another application | Handed to Windows |
-| GitHub Releases API and allowed GitHub download CDN | Only when you choose Check for updates or Download and restart | HTTPS, no website cookies or credentials; manifest and artifact checksums verified |
+| GitHub Releases API, this repository's release downloads and GitHub's download CDN (`release-assets.githubusercontent.com`) | Only when you choose Check for updates or Download and restart | HTTPS, separate in-memory session without cookies or credentials; every redirect hop checked; manifest and artifact checksums verified |
 
 Nothing else is contacted by the app itself — no automatic update checks, crash reports or spell-check
 dictionary downloads. A security test verifies this in every test run: it records Chromium's
@@ -91,7 +91,9 @@ network log for a whole session (adding an account, typing misspelled words, ope
 fails if any server other than the local test site was contacted (test mode loads the filter lists
 from that site).
 Update tests separately prove zero update requests before the action, explicit checks/retries,
-no website cookies, rejection of corrupted/foreign artifacts and data-preserving restart.
+no website cookies, refusal of untrusted redirects before contact, rejection of corrupted/foreign
+artifacts and data-preserving restart. After each publication `npm run release:check-live` updates
+an old build from the real GitHub release (docs/releases/README.md).
 
 Windows notification registration is optional and explicit. It creates/removes one app-owned
 Start Menu shortcut for the portable data root, with a stable identity and Toast Activator CLSID.

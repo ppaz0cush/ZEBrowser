@@ -1,20 +1,23 @@
-import { net } from 'electron'
-import { RELEASE_REPOSITORY } from '@core/domain/releases'
+import { session, type Session } from 'electron'
+import { isTrustedUpdateUrl, LATEST_RELEASE_API_URL } from '@core/domain/releases'
 
 export class UpdateError extends Error {}
-export const LATEST_RELEASE_URL = `https://api.github.com/repos/${RELEASE_REPOSITORY}/releases/latest`
+export const LATEST_RELEASE_URL = LATEST_RELEASE_API_URL
 /** A connection that fails before any response (e.g. a network change) is retried once after this delay. */
 const RETRY_DELAY_MS = 500
+const UNTRUSTED = 'GitHub redirected the update to an untrusted source.'
 
-const CDN_HOSTS = new Set([
-  'release-assets.githubusercontent.com',
-  'objects.githubusercontent.com',
-  'github-releases.githubusercontent.com',
-])
-
-/** Fixed GitHub endpoint and HTTPS redirect policy; test routing never changes metadata validation. */
+/**
+ * Fixed GitHub endpoints. Update requests run in a dedicated in-memory session (no cookies, no
+ * account data, no cache) whose request filter admits only trusted release addresses — for the
+ * first request and for every redirect hop (GitHub serves downloads through a CDN redirect).
+ * Test routing (loopback only) never changes metadata validation.
+ */
 export class GitHubUpdateSource {
   private readonly testOrigin: string | null
+  private updates: Session | null = null
+  /** An address refused by the request filter during the current request. */
+  private refused: string | null = null
 
   constructor(testServer?: string) {
     if (testServer) {
@@ -35,50 +38,59 @@ export class GitHubUpdateSource {
   }
 
   async request(address: string, signal: AbortSignal): Promise<Response> {
-    let logical = new URL(address)
-    for (let hop = 0; hop < 6; hop += 1) {
-      if (!this.allowed(logical)) throw new UpdateError('GitHub redirected the update to an untrusted source.')
-      const actual = this.testOrigin ? `${this.testOrigin}${logical.pathname}${logical.search}` : logical.toString()
-      const response = await this.fetchOnce(actual, logical, signal)
-      if ([301, 302, 303, 307, 308].includes(response.status)) {
-        const next = response.headers.get('location')
-        await response.body?.cancel()
-        if (!next) throw new UpdateError('GitHub returned an invalid update redirect.')
-        logical = new URL(next, logical)
-        continue
-      }
-      return response
+    const logical = new URL(address)
+    if (!isTrustedUpdateUrl(logical)) throw new UpdateError(UNTRUSTED)
+    const actual = this.testOrigin ? `${this.testOrigin}${logical.pathname}${logical.search}` : logical.toString()
+    const accept = logical.hostname === 'api.github.com' ? 'application/vnd.github+json' : 'application/octet-stream'
+    // The request filter is the only check of redirect targets: Electron's session fetch does not
+    // report the final address (`response.url` is always empty).
+    return this.fetchOnce(actual, accept, signal)
+  }
+
+  /** Whether a request address may be contacted (only the loopback test origin in tests). */
+  private admits(address: string): boolean {
+    try {
+      const url = new URL(address)
+      return this.testOrigin ? url.origin === this.testOrigin : isTrustedUpdateUrl(url)
+    } catch {
+      return false
     }
-    throw new UpdateError('The update download redirected too many times.')
+  }
+
+  private session(): Session {
+    if (!this.updates) {
+      const updates = session.fromPartition('ze-updates', { cache: false })
+      updates.webRequest.onBeforeRequest((details, callback) => {
+        const allowed = this.admits(details.url)
+        if (!allowed) this.refused = details.url
+        callback({ cancel: !allowed })
+      })
+      this.updates = updates
+    }
+    return this.updates
   }
 
   /**
-   * One GET request. Requests are idempotent, so a failure before any response (connection reset,
-   * network change) is retried once — like browsers do — unless the user's request was aborted.
+   * One GET request, following redirects through the filtered session. Requests are idempotent,
+   * so a failure before any response (connection reset, network change) is retried once — like
+   * browsers do — unless the user's request was aborted or the filter refused an address.
    */
-  private async fetchOnce(actual: string, logical: URL, signal: AbortSignal): Promise<Response> {
-    const init = {
-      signal,
-      redirect: 'manual' as const,
-      credentials: 'omit' as const,
-      headers: {
-        'User-Agent': 'ZE-Browser',
-        Accept: logical.hostname === 'api.github.com' ? 'application/vnd.github+json' : 'application/octet-stream',
-      },
-    }
+  private async fetchOnce(actual: string, accept: string, signal: AbortSignal): Promise<Response> {
+    const updates = this.session()
+    const init: RequestInit = { signal, redirect: 'follow', credentials: 'omit', headers: { 'User-Agent': 'ZE-Browser', Accept: accept } }
+    this.refused = null
     try {
-      return await net.fetch(actual, init)
+      return await updates.fetch(actual, init)
     } catch (error) {
+      if (this.refused) throw new UpdateError(UNTRUSTED)
       if (signal.aborted) throw error
       await new Promise((done) => setTimeout(done, RETRY_DELAY_MS))
-      return net.fetch(actual, init)
+      try {
+        return await updates.fetch(actual, init)
+      } catch (retryError) {
+        if (this.refused) throw new UpdateError(UNTRUSTED)
+        throw retryError
+      }
     }
-  }
-
-  private allowed(url: URL): boolean {
-    if (url.protocol !== 'https:' || url.username || url.password || url.port || url.hash) return false
-    if (url.hostname === 'api.github.com') return url.toString() === LATEST_RELEASE_URL
-    if (url.hostname === 'github.com') return url.pathname.startsWith(`/${RELEASE_REPOSITORY}/releases/download/`)
-    return CDN_HOSTS.has(url.hostname)
   }
 }

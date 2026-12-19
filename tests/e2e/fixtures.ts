@@ -1,7 +1,15 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { _electron as electron, expect, test as base, type ElectronApplication, type Locator, type Page } from '@playwright/test'
+import {
+  _electron as electron,
+  expect,
+  test as base,
+  type ElectronApplication,
+  type Locator,
+  type Page,
+  type TestInfo,
+} from '@playwright/test'
 import { startTestSite, type TestSite } from '../test-site/server'
 
 export const ROOT = resolve(import.meta.dirname, '../..')
@@ -204,14 +212,40 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
     },
     { scope: 'worker' },
   ],
-  ze: async ({ site }, use) => {
+  ze: async ({ site }, use, testInfo) => {
     const dataDir = mkdtempSync(join(tmpdir(), 'ze-e2e-'))
     const ze = new ZeApp(dataDir, site)
     await ze.launch()
     await use(ze)
+    if (testInfo.status !== testInfo.expectedStatus) await attachDiagnostics(ze, testInfo).catch(() => {})
     await ze.app.close().catch(() => {})
     rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   },
 })
+
+/** After a failure: windows, website views (visibility and bounds) and the end of the app log. */
+async function attachDiagnostics(ze: ZeApp, testInfo: TestInfo): Promise<void> {
+  const windows = await ze.app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().map((window) => ({
+      visible: window.isVisible(),
+      focused: window.isFocused(),
+      content: window.getContentBounds(),
+      views: window.contentView.children.map((view) => ({
+        url: 'webContents' in view ? (view as Electron.WebContentsView).webContents.getURL() : '',
+        visible: view.getVisible(),
+        bounds: view.getBounds(),
+      })),
+    })),
+  )
+  const ui = await ze.ui.evaluate(() => ({ visibility: document.visibilityState, size: [innerWidth, innerHeight] }))
+  // Files in the test's output folder (kept for failed tests and uploaded by CI).
+  const write = async (name: string, body: string) => {
+    writeFileSync(testInfo.outputPath(name), body)
+    await testInfo.attach(name, { path: testInfo.outputPath(name), contentType: 'text/plain' })
+  }
+  await write('windows.json', JSON.stringify({ ui, windows }, null, 2))
+  const log = join(ze.dataDir, 'logs', 'main.log')
+  if (existsSync(log)) await write('main.log', readFileSync(log, 'utf8').split('\n').slice(-200).join('\n'))
+}
 
 export { expect }

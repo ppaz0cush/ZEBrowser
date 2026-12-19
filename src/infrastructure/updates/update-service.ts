@@ -48,6 +48,9 @@ const handoffSchema = z.object({
   stage: z.string().regex(/^\.ze-update-[a-f0-9]{32}$/u),
 })
 
+/** A download fails only when no data arrives for this long, so slow but steady connections finish. */
+const DOWNLOAD_IDLE_MS = 60_000
+
 /** Starts no update work until a trusted UI command is received. */
 export class UpdateService {
   private current: UpdateState
@@ -66,6 +69,8 @@ export class UpdateService {
       onChange: () => void
       isBusy: () => boolean
       quit: () => void
+      /** Tests only: a shorter download inactivity limit. */
+      downloadIdleMs?: number
     },
   ) {
     this.root = dirname(deps.paths.root)
@@ -268,41 +273,68 @@ export class UpdateService {
   }
 
   private async download(release: PublishedRelease, target: string): Promise<void> {
-    const response = await this.deps.source.request(release.zip.url, AbortSignal.timeout(5 * 60_000))
-    this.requireOk(response)
-    if (!response.body) throw new UpdateError('The update download was empty.')
-    const file = await open(target, 'wx')
-    const reader = response.body.getReader()
-    const hash = createHash('sha256')
-    let total = 0,
-      lastPush = 0
-    try {
-      for (;;) {
-        const next = await reader.read()
-        if (next.done) break
-        total += next.value.byteLength
-        if (total > release.zip.size) throw new UpdateError('The update download is larger than the verified release.')
-        hash.update(next.value)
-        await file.writeFile(next.value)
-        if (Date.now() - lastPush > 100) {
-          lastPush = Date.now()
-          this.set({
-            status: 'downloading',
-            canInstall: true,
-            version: release.version,
-            notesUrl: release.notesUrl,
-            totalBytes: release.zip.size,
-            receivedBytes: total,
-          })
-        }
-      }
-      await file.sync()
-    } finally {
-      await file.close()
-      await reader.cancel()
+    const idleMs = this.deps.downloadIdleMs ?? DOWNLOAD_IDLE_MS
+    const controller = new AbortController()
+    let reader: ReadableStreamDefaultReader<Uint8Array> | null = null
+    let stalled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    // Restarted by every chunk: a stalled connection is stopped, a slow one is not.
+    const watch = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        stalled = true
+        controller.abort()
+        void reader?.cancel().catch(() => {})
+      }, idleMs)
     }
-    if (total !== release.zip.size || hash.digest('hex') !== release.zip.sha256) {
-      throw new UpdateError('The update download checksum or size is incorrect. No program files were replaced.')
+    const stall = () =>
+      new UpdateError(
+        `The download stopped: no data arrived for ${Math.round(idleMs / 1000)} seconds. Check your connection and try again, or download the ZIP from the release page and drag it onto Update.bat.`,
+      )
+    watch()
+    try {
+      const response = await this.deps.source.request(release.zip.url, controller.signal)
+      this.requireOk(response)
+      if (!response.body) throw new UpdateError('The update download was empty.')
+      const file = await open(target, 'wx')
+      reader = response.body.getReader()
+      const hash = createHash('sha256')
+      let total = 0,
+        lastPush = 0
+      try {
+        for (;;) {
+          const next = await reader.read()
+          if (next.done) break
+          watch()
+          total += next.value.byteLength
+          if (total > release.zip.size) throw new UpdateError('The update download is larger than the verified release.')
+          hash.update(next.value)
+          await file.writeFile(next.value)
+          if (Date.now() - lastPush > 100) {
+            lastPush = Date.now()
+            this.set({
+              status: 'downloading',
+              canInstall: true,
+              version: release.version,
+              notesUrl: release.notesUrl,
+              totalBytes: release.zip.size,
+              receivedBytes: total,
+            })
+          }
+        }
+        if (stalled) throw stall()
+        await file.sync()
+      } finally {
+        await file.close()
+        await reader.cancel().catch(() => {})
+      }
+      if (total !== release.zip.size || hash.digest('hex') !== release.zip.sha256) {
+        throw new UpdateError('The update download checksum or size is incorrect. No program files were replaced.')
+      }
+    } catch (error) {
+      throw stalled ? stall() : error
+    } finally {
+      clearTimeout(timer)
     }
   }
 

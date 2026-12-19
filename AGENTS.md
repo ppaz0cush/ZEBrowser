@@ -215,7 +215,8 @@ feature. A test that has not been run has not passed.
   from the disposable portable fixtures.
 - Follow [docs/releases/README.md](docs/releases/README.md): releases are built by the Release
   workflow when a `vX.Y.Z` tag is pushed on an approved `main` commit; publish the resulting draft
-  only when the release is approved. Preparing release tooling does not approve a merge or publication.
+  only when the release is approved, then prove it with `npm run release:check-live` (updates an
+  old build from the real GitHub release). Preparing release tooling does not approve a merge or publication.
 
 ## 13. Long-term engineering principles
 
