@@ -65,3 +65,19 @@ test('invalid manifest checksums and foreign release assets fail without downloa
     await server.close()
   }
 })
+
+test('a connection that fails before any response is retried once, still only after the click', async ({ ze }) => {
+  const server = await startReleaseServer(manifest, zip, 'drop-first-connection')
+  try {
+    await ze.close()
+    await ze.launch({ ZE_UPDATE_TEST_SERVER: server.origin })
+    await ze.ui.keyboard.press('Control+,')
+    await ze.ui.getByTestId('settings-page').getByRole('button', { name: 'About', exact: true }).click()
+    expect(server.calls).toHaveLength(0)
+    await ze.ui.getByRole('button', { name: 'Check for updates' }).click()
+    await expect(ze.ui.getByTestId('settings-page')).toContainText(`Version ${NEXT_VERSION} is available`)
+    expect(server.calls.filter((call) => call.path.endsWith('/releases/latest'))).toHaveLength(2)
+  } finally {
+    await server.close()
+  }
+})

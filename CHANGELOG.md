@@ -32,7 +32,8 @@ First stable personal release: all milestones v0.1–v1.0 of the GitHub Project 
 - Confirmed Chromium's existing per-account website zoom persistence, with regression coverage
   for navigation, sleeping, restart, reset and Ctrl+wheel; no extra database store.
 - Manual stable-release checks and verified download/restart updates. Personal data is preserved,
-  program-file replacement is journalled and recoverable, and previous files are retained.
+  program-file replacement is journalled and recoverable, and previous files are retained. A request
+  whose connection fails before any response (for example during a network change) is retried once.
 - Release manifests, SHA-256 checksums and an owner-gated release verification/publication guide.
 - *Clear website data…* for one account (sidebar menu or Settings › Manage accounts): clear the cache
   and stay signed in, or sign out and clear everything; other accounts are not affected (#50).
