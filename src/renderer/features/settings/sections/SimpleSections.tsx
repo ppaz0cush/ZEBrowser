@@ -21,7 +21,7 @@ import { AccountAvatar } from '@/features/accounts/AccountAvatar'
 import { cn } from '@/lib/utils'
 import { setSidebarWidth, setTheme, useSidebarWidth, useTheme } from '@/state/preferences-store'
 import { isDesktop } from '@/platform/bridge'
-import { AdblockStatusRows, DesktopAboutRows } from './DesktopSections'
+import { AdblockStatusRows, DesktopAboutRows, WindowsNotificationRow } from './DesktopSections'
 import { useAvatarTexts, useGroupedAccounts } from '@/state/selectors'
 import { useUi } from '@/state/ui-store'
 import { useWorkspace } from '@/state/workspace-store'
@@ -223,6 +223,7 @@ export function NotificationsSection() {
             onCheckedChange={(value) => updateSettings({ notifications: value })}
           />
         </SettingRow>
+        {isDesktop && <WindowsNotificationRow />}
         <SettingRow label="Unread badge style" htmlFor="badge-style">
           <Select value={settings.badgeStyle} onValueChange={(value) => updateSettings({ badgeStyle: value as 'count' | 'dot' })}>
             <SelectTrigger id="badge-style" className="w-40">

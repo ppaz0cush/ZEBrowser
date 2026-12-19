@@ -19,9 +19,10 @@ export class ZeApp {
     readonly site: TestSite,
   ) {}
 
-  async launch(extraEnv: Record<string, string> = {}, extraArgs: string[] = []): Promise<void> {
+  async launch(extraEnv: Record<string, string> = {}, extraArgs: string[] = [], executablePath?: string): Promise<void> {
     this.app = await electron.launch({
-      args: [...extraArgs, ROOT],
+      args: executablePath ? extraArgs : [...extraArgs, ROOT],
+      ...(executablePath ? { executablePath } : {}),
       cwd: ROOT,
       env: {
         ...process.env,
@@ -55,14 +56,7 @@ export class ZeApp {
 
   /** Adds an account through the UI and waits until it is listed. */
   async addAccount(name: string, homePath: string): Promise<void> {
-    const welcome = this.ui.getByRole('button', { name: 'Add your first account' })
-    if (await welcome.isVisible()) await welcome.click()
-    else await this.ui.getByTestId('account-list').locator('xpath=..').getByRole('button', { name: 'Add account' }).click()
-    const dialog = this.ui.getByRole('dialog')
-    await dialog.locator('#account-name').fill(name)
-    await dialog.locator('#account-url').fill(this.site.url(homePath))
-    await dialog.getByRole('button', { name: 'Add account' }).click()
-    await expect(this.accountRow(name)).toBeVisible()
+    await addAccountViaUi(this.ui, this.site, name, homePath)
   }
 
   async selectAccount(name: string): Promise<void> {
@@ -156,21 +150,40 @@ export class ZeApp {
   }
 
   async signIn(page: Page, user: string): Promise<void> {
-    await page.locator('#user').fill(user)
-    await page.locator('#login').click()
-    await expect(page.locator('#status')).toHaveText(`Signed in as ${user}`)
-    await expect(page.locator('#idb-user')).toHaveText(user)
+    await signInToTestSite(page, user)
   }
 
   /** Identity shown by an account page through cookie, localStorage and IndexedDB. */
   async identity(page: Page): Promise<string[]> {
-    await expect(page.locator('body')).toHaveAttribute('data-ready', '1')
-    return [
-      await page.locator('#cookie-user').innerText(),
-      await page.locator('#storage-user').innerText(),
-      await page.locator('#idb-user').innerText(),
-    ]
+    return readTestIdentity(page)
   }
+}
+
+export async function addAccountViaUi(ui: Page, site: TestSite, name: string, homePath: string): Promise<void> {
+  const welcome = ui.getByRole('button', { name: 'Add your first account' })
+  if (await welcome.isVisible()) await welcome.click()
+  else await ui.getByTestId('account-list').locator('xpath=..').getByRole('button', { name: 'Add account' }).click()
+  const dialog = ui.getByRole('dialog')
+  await dialog.locator('#account-name').fill(name)
+  await dialog.locator('#account-url').fill(site.url(homePath))
+  await dialog.getByRole('button', { name: 'Add account' }).click()
+  await expect(ui.locator('[data-account-id]', { hasText: name })).toBeVisible()
+}
+
+export async function signInToTestSite(page: Page, user: string): Promise<void> {
+  await page.locator('#user').fill(user)
+  await page.locator('#login').click()
+  await expect(page.locator('#status')).toHaveText(`Signed in as ${user}`)
+  await expect(page.locator('#idb-user')).toHaveText(user)
+}
+
+export async function readTestIdentity(page: Page): Promise<string[]> {
+  await expect(page.locator('body')).toHaveAttribute('data-ready', '1')
+  return [
+    await page.locator('#cookie-user').innerText(),
+    await page.locator('#storage-user').innerText(),
+    await page.locator('#idb-user').innerText(),
+  ]
 }
 
 interface Fixtures {

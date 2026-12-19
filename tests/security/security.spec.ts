@@ -161,3 +161,21 @@ test('the app itself contacts no servers: only the websites that are opened (pri
   // traffic of the app's own is the ad-block filter download (REQUIREMENTS 14).
   expect([...hosts]).toEqual(['127.0.0.1'])
 })
+
+test('notification permission in an allowed account does not enable an unregistered iframe', async ({ ze, site }) => {
+  await ze.addAccount('Account A', '/notify?acct=A')
+  const page = await ze.page('/notify')
+  await page.locator('#ask').click()
+  await ze.ui.getByTestId('prompt-allow').click()
+  await expect(page.locator('#result')).toHaveText('granted')
+  await page.evaluate((url) => {
+    const frame = document.createElement('iframe')
+    frame.src = url
+    document.body.append(frame)
+  }, site.url('/notify?frame=1'))
+  await expect.poll(() => page.frames().find((frame) => frame.url().includes('frame=1')) !== undefined).toBe(true)
+  const frame = page.frames().find((item) => item.url().includes('frame=1'))
+  if (!frame) throw new Error('The notification test iframe was not created.')
+  expect(await frame.evaluate(() => Notification.permission)).toBe('denied')
+  expect(await frame.evaluate(() => ('ze' in window ? typeof window.ze : 'undefined'))).toBe('undefined')
+})

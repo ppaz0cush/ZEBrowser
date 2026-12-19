@@ -1,0 +1,62 @@
+import { createHash } from 'node:crypto'
+import type { ReleaseManifest } from '@core/domain/releases'
+import { startReleaseServer } from '../test-site/release-server'
+import { expect, test } from './fixtures'
+
+const zip = Buffer.from('Local metadata fixture; never installed.')
+const manifest: ReleaseManifest = {
+  format: 'ze-browser-release',
+  formatVersion: 1,
+  version: '0.2.1',
+  platform: 'win32',
+  architecture: 'x64',
+  asset: { name: 'ZE-Browser-0.2.1-portable-win-x64.zip', size: zip.length, sha256: createHash('sha256').update(zip).digest('hex') },
+  source: { commit: 'a'.repeat(40), dirty: false },
+}
+
+test('update checks are explicit, distinguish no stable release and rate limits, and can retry', async ({ ze }) => {
+  const server = await startReleaseServer(manifest, zip, 'none')
+  try {
+    await ze.close()
+    await ze.launch({ ZE_UPDATE_TEST_SERVER: server.origin })
+    await ze.ui.keyboard.press('Control+,')
+    await ze.ui.getByTestId('settings-page').getByRole('button', { name: 'About', exact: true }).click()
+    await expect(ze.ui.getByRole('button', { name: 'Check for updates' })).toBeVisible()
+    expect(server.calls).toHaveLength(0)
+    await ze.ui.getByRole('button', { name: 'Check for updates' }).click()
+    await expect(ze.ui.getByTestId('settings-page')).toContainText('No stable release has been published')
+    expect(server.calls).toHaveLength(1)
+    server.setScenario('limited')
+    await ze.ui.getByRole('button', { name: 'Check for updates' }).click()
+    await expect(ze.ui.getByTestId('settings-page')).toContainText('GitHub is limiting')
+    server.setScenario('available')
+    await ze.ui.getByRole('button', { name: 'Try again' }).click()
+    await expect(ze.ui.getByTestId('settings-page')).toContainText('Version 0.2.1 is available')
+    await expect(ze.ui.getByRole('button', { name: 'Download and restart' })).toBeDisabled()
+    expect(server.calls.every((call) => call.cookie === null)).toBe(true)
+  } finally {
+    await server.close()
+  }
+})
+
+test('invalid manifest checksums and foreign release assets fail without downloading or changing accounts', async ({ ze }) => {
+  const server = await startReleaseServer(manifest, zip, 'bad-manifest')
+  try {
+    await ze.close()
+    await ze.launch({ ZE_UPDATE_TEST_SERVER: server.origin })
+    await ze.addAccount('Account A', '/account?acct=A')
+    await ze.page('acct=A')
+    await ze.ui.keyboard.press('Control+,')
+    await ze.ui.getByTestId('settings-page').getByRole('button', { name: 'About', exact: true }).click()
+    await ze.ui.getByRole('button', { name: 'Check for updates' }).click()
+    await expect(ze.ui.getByTestId('settings-page')).toContainText('manifest checksum')
+    server.setScenario('foreign')
+    await ze.ui.getByRole('button', { name: 'Try again' }).click()
+    await expect(ze.ui.getByTestId('settings-page')).toContainText('trusted compatible Windows artifact')
+    expect(server.calls.some((call) => call.path.endsWith('.zip'))).toBe(false)
+    await ze.ui.keyboard.press('Escape')
+    await expect(ze.accountRow('Account A')).toBeVisible()
+  } finally {
+    await server.close()
+  }
+})

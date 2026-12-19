@@ -1,0 +1,155 @@
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { startReleaseServer } from '../test-site/release-server'
+import type { ZeBridge } from '@core/ipc/contract'
+import { closePortable, copyPortable, disposePortable, preparePortableFixtures } from './portable-fixture'
+import { expect, test } from './fixtures'
+import { NativePortable } from './native-portable'
+
+let fixtures: Awaited<ReturnType<typeof preparePortableFixtures>>
+test.beforeAll(async () => {
+  test.setTimeout(240_000)
+  fixtures = await preparePortableFixtures()
+})
+test.afterAll(() => {
+  if (fixtures) rmSync(fixtures.temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 })
+})
+
+test('a real portable update downloads, verifies, replaces only programs and restarts with accounts and logins', async ({ site }) => {
+  test.setTimeout(180_000)
+  const portable = copyPortable(fixtures.base)
+  const server = await startReleaseServer(fixtures.manifest, fixtures.zip)
+  const ze = new NativePortable(portable.exe, portable.data, site)
+  try {
+    await ze.launch({ ZE_UPDATE_TEST_SERVER: server.origin })
+    await ze.addAccount('Account A', '/account?acct=A')
+    await ze.signIn(await ze.page('acct=A'), 'Alice')
+    await ze.addAccount('Account B', '/account?acct=B')
+    await ze.signIn(await ze.page('acct=B'), 'Bob')
+    await ze.selectAccount('Account A')
+    mkdirSync(portable.data, { recursive: true })
+    writeFileSync(join(portable.data, 'user-marker.txt'), 'keep this personal-data fixture')
+    await ze.ui.keyboard.press('Control+,')
+    await ze.ui.getByTestId('settings-page').getByRole('button', { name: 'About', exact: true }).click()
+    expect(server.calls).toHaveLength(0)
+    await ze.ui.getByRole('button', { name: 'Check for updates' }).click()
+    await expect(ze.ui.getByRole('button', { name: 'Download and restart' })).toBeEnabled()
+    const originalProcess = ze.process
+    const requestStart = site.requests.length
+    const prepared = ze.ui.evaluate(
+      () =>
+        new Promise<{ status: string; message?: string }>((done) => {
+          const api = (window as typeof window & { ze: ZeBridge }).ze
+          const stop = api.onState((state) => {
+            if (state.updates.status === 'installing' || state.updates.status === 'error') {
+              stop()
+              done({ status: state.updates.status, ...(state.updates.status === 'error' ? { message: state.updates.message } : {}) })
+            }
+          })
+        }),
+    )
+    await ze.ui.getByRole('button', { name: 'Download and restart' }).click()
+    expect(await prepared).toEqual({ status: 'installing' })
+    await expect.poll(() => originalProcess.exitCode, { timeout: 45_000 }).not.toBeNull()
+    const log = join(portable.data, 'logs', 'main.log')
+    await expect.poll(() => readFileSync(log, 'utf8').includes('ZE Browser 0.2.0 starting'), { timeout: 60_000 }).toBe(true)
+    await expect
+      .poll(() => site.requests.slice(requestStart).some((request) => request.path.includes('acct=A') && request.user === 'Alice'), {
+        timeout: 30_000,
+      })
+      .toBe(true)
+    expect(readFileSync(join(portable.data, 'user-marker.txt'), 'utf8')).toBe('keep this personal-data fixture')
+    expect(readFileSync(join(portable.root, 'VERSION.txt'), 'utf8').trim()).toBe('0.2.0')
+    expect(existsSync(join(portable.root, 'app.previous', 'ZE Browser.exe'))).toBe(true)
+    expect(existsSync(join(portable.root, '.ze-update-journal'))).toBe(false)
+    expect(server.calls.filter((call) => call.path.endsWith('/releases/latest'))).toHaveLength(1)
+    expect(server.calls.every((call) => call.cookie === null)).toBe(true)
+    closePortable(portable.exe)
+    await ze.launch({ ZE_UPDATE_TEST_SERVER: server.origin })
+    await expect(ze.accountRow('Account A')).toBeVisible()
+    expect(await ze.identity(await ze.page('acct=A'))).toEqual(['Alice', 'Alice', 'Alice'])
+    await ze.selectAccount('Account B')
+    expect(await ze.identity(await ze.page('acct=B'))).toEqual(['Bob', 'Bob', 'Bob'])
+    expect(
+      await ze.ui.evaluate(() =>
+        (window as typeof window & { ze: ZeBridge }).ze.invoke('state:get', {}).then((state) => state.app.version),
+      ),
+    ).toBe('0.2.0')
+  } catch (error) {
+    const files = [
+      join(portable.data, 'updates', 'update.log'),
+      join(portable.data, 'updates', 'launcher.log'),
+      join(portable.data, 'updates', 'result.json'),
+      join(portable.root, '.ze-update-journal'),
+      join(portable.root, 'VERSION.txt'),
+      join(portable.data, 'logs', 'main.log'),
+    ]
+    const diagnostic = files
+      .filter((file) => existsSync(file))
+      .map((file) => `${file}\n${readFileSync(file, 'utf8').slice(-6000)}`)
+      .join('\n\n')
+    await test.info().attach('portable-update-diagnostic', { body: diagnostic, contentType: 'text/plain' })
+    console.log(diagnostic)
+    throw error
+  } finally {
+    await ze.close()
+    await server.close()
+    disposePortable(portable.temp, portable.exe)
+  }
+})
+
+test('a corrupted portable download is refused before replacing programs or closing the application', async ({ site }) => {
+  const portable = copyPortable(fixtures.base)
+  const server = await startReleaseServer(fixtures.manifest, fixtures.zip, 'bad-download')
+  const ze = new NativePortable(portable.exe, portable.data, site)
+  try {
+    await ze.launch({ ZE_UPDATE_TEST_SERVER: server.origin })
+    await ze.addAccount('Account A', '/account?acct=A')
+    await ze.ui.keyboard.press('Control+,')
+    await ze.ui.getByTestId('settings-page').getByRole('button', { name: 'About', exact: true }).click()
+    await ze.ui.getByRole('button', { name: 'Check for updates' }).click()
+    await ze.ui.getByRole('button', { name: 'Download and restart' }).click()
+    await expect(ze.ui.getByTestId('settings-page')).toContainText('checksum or size is incorrect')
+    expect(ze.process.exitCode).toBeNull()
+    expect(readFileSync(join(portable.root, 'VERSION.txt'), 'utf8').trim()).toBe('0.2.0-dev')
+    expect(existsSync(join(portable.root, 'app.previous'))).toBe(false)
+    await ze.ui.keyboard.press('Escape')
+    await expect(ze.accountRow('Account A')).toBeVisible()
+  } finally {
+    await ze.close()
+    await server.close()
+    disposePortable(portable.temp, portable.exe)
+  }
+})
+
+test('the hardened portable preload routes website notifications to the main-process account', async ({ site }) => {
+  const portable = copyPortable(fixtures.base)
+  const ze = new NativePortable(portable.exe, portable.data, site)
+  try {
+    await ze.launch()
+    await ze.addAccount('Account A', '/notify?acct=A')
+    const page = await ze.page('/notify')
+    await page.locator('#ask').click()
+    await ze.ui.getByTestId('prompt-allow').click()
+    await expect(page.locator('#result')).toHaveText('granted')
+    await page.evaluate(() => {
+      new Notification('Portable notification fixture', { body: 'Synthetic account notification' })
+    })
+    await expect
+      .poll(() => {
+        const db = new DatabaseSync(join(portable.data, 'application.db'), { readOnly: true })
+        try {
+          const row = db.prepare("SELECT value FROM meta WHERE key = 'notificationRoutes'").get()
+          return typeof row?.value === 'string' ? row.value : ''
+        } finally {
+          db.close()
+        }
+      })
+      .toContain('"accountId"')
+    expect(await page.evaluate(() => ('ze' in window ? typeof window.ze : 'undefined'))).toBe('undefined')
+  } finally {
+    await ze.close()
+    disposePortable(portable.temp, portable.exe)
+  }
+})

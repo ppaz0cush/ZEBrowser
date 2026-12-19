@@ -29,10 +29,12 @@
     "verify": "node scripts/verify.mjs",
     "verify:release": "node scripts/verify.mjs --release",
     "package": "node scripts/package.mjs",
+    "release:verify": "node scripts/verify-release.mjs",
     "capture:screens": "playwright test -c playwright.capture.config.ts",
     "capture:desktop": "electron-vite build && playwright test -c playwright.visual.config.ts"
   },
   "devDependencies": {
+    "@electron/fuses": "2.1.3",
     "@eslint/js": "^10.0.1",
     "@ghostery/adblocker": "^2.20.3",
     "@playwright/test": "^1.66.1",

@@ -1,4 +1,5 @@
-import { FolderOpen, RefreshCw, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { Bell, Download, ExternalLink, FolderOpen, RefreshCw, Trash2 } from 'lucide-react'
 import { hostOf } from '@core/domain/navigation'
 import { Button } from '@/components/ui/button'
 import { bridge } from '@/platform/bridge'
@@ -11,6 +12,40 @@ const PERMISSION_LABELS: Record<string, string> = {
   media: 'Camera and microphone',
   geolocation: 'Location',
   'clipboard-read': 'Read clipboard',
+}
+
+export function WindowsNotificationRow() {
+  const status = useBrowserState((state) => state.notificationStatus)
+  const portable = useBrowserState((state) => state.app?.portable)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const toggle = async () => {
+    if (!bridge) return
+    setBusy(true)
+    setError(null)
+    try {
+      await bridge.invoke(status.windowsRegistered ? 'notifications:disableWindows' : 'notifications:enableWindows', {})
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Windows notification setup failed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <SettingRow
+      label="Windows notifications"
+      description={
+        error ??
+        (status.windowsRegistered
+          ? 'Enabled for this portable copy. Windows notification settings still control banners.'
+          : 'Optional: create a Start Menu shortcut so Windows can deliver account notifications. No installation or administrator rights. Use the portable build.')
+      }
+    >
+      <Button variant="outline" size="sm" disabled={busy || !portable || !status.supported} onClick={() => void toggle()}>
+        <Bell /> {status.windowsRegistered ? 'Remove notification shortcut' : 'Enable Windows notifications'}
+      </Button>
+    </SettingRow>
+  )
 }
 
 /** Remembered answers to website permission requests, per account. */
@@ -98,10 +133,62 @@ export function AdblockStatusRows() {
 /** Version and data folder (desktop app). */
 export function DesktopAboutRows() {
   const app = useBrowserState((state) => state.app)
+  const updates = useBrowserState((state) => state.updates)
+  const [error, setError] = useState<string | null>(null)
+  const busy = updates.status === 'checking' || updates.status === 'downloading' || updates.status === 'installing'
+  const available = updates.status === 'available'
+  const perform = async (install: boolean) => {
+    if (!bridge) return
+    setError(null)
+    try {
+      await bridge.invoke(install ? 'updates:install' : 'updates:check', {})
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'The update request failed.')
+    }
+  }
+  const updateMessage =
+    updates.status === 'no-release'
+      ? 'No stable release has been published yet.'
+      : updates.status === 'checking'
+        ? 'Checking GitHub Releases...'
+        : updates.status === 'current'
+          ? `Latest stable version: ${updates.latestVersion}. Your version is up to date or newer.`
+          : updates.status === 'available'
+            ? `Version ${updates.version} is available (${(updates.totalBytes / 1024 / 1024).toFixed(1)} MB). Save your website work before restarting.`
+            : updates.status === 'downloading'
+              ? `Downloading ${updates.version}: ${(updates.receivedBytes / 1024 / 1024).toFixed(1)} of ${(updates.totalBytes / 1024 / 1024).toFixed(1)} MB.`
+              : updates.status === 'installing'
+                ? 'Closing safely and installing. ZE Browser will restart; your data is kept.'
+                : updates.status === 'error'
+                  ? updates.message
+                  : 'Checks GitHub Releases only when you click. No automatic checks or downloads.'
   if (!app) return null
   return (
     <>
       <SettingRow label={`ZE Browser ${app.version}`} description={`Electron ${app.electron} · Chromium ${app.chrome}`} />
+      <SettingRow label="Updates" description={error ?? updateMessage}>
+        <div className="flex gap-2">
+          {available && (
+            <Button variant="outline" size="sm" disabled={!updates.canInstall} onClick={() => void perform(true)}>
+              <Download /> Download and restart
+            </Button>
+          )}
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => void perform(false)}>
+            <RefreshCw /> {updates.status === 'error' ? 'Try again' : 'Check for updates'}
+          </Button>
+        </div>
+      </SettingRow>
+      {available && !updates.canInstall && (
+        <SettingRow
+          label="Portable build required"
+          description="Install updates from the portable app with its default data folder, not the development server or unpacked build."
+        />
+      )}
+      <SettingRow label="Release notes" description="Official releases and downloads on GitHub.">
+        <Button variant="ghost" size="sm" onClick={() => void bridge?.invoke('updates:openRelease', {})}>
+          <ExternalLink /> Open release page
+        </Button>
+      </SettingRow>
       <SettingRow
         label="Your data folder"
         description={`${app.dataDir}${app.portable ? ' — portable: keep this folder when you update or move ZE Browser.' : ''}`}
@@ -112,7 +199,7 @@ export function DesktopAboutRows() {
       </SettingRow>
       <SettingRow
         label="Privacy"
-        description="No account, no cloud sync and no usage statistics. Nothing is sent anywhere except to the websites you open (and, for adblock, the filter-list download)."
+        description="No account, no cloud sync and no usage statistics. Only the websites you open, adblock filter downloads, and update checks/downloads you explicitly start."
       />
     </>
   )

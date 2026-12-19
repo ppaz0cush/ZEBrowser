@@ -7,8 +7,8 @@ import { useBrowserState } from './browser-state'
 
 /**
  * Workspace mirrored from the desktop app's main process. Actions are sent as commands; the
- * resulting state is pushed back (throttled). Account and tab selection are also applied
- * locally right away so one-click switching feels instant.
+ * resulting state is pushed back (throttled). Selection stays authoritative: optimistic
+ * selections can be rolled back by an older push and close find bars or route actions wrongly.
  */
 export function createDesktopWorkspaceStore(bridge: ZeBridge): UseBoundStore<StoreApi<WorkspaceState>> {
   const call = <C extends CommandName>(command: C, payload: CommandPayload<C>) => {
@@ -28,17 +28,8 @@ export function createDesktopWorkspaceStore(bridge: ZeBridge): UseBoundStore<Sto
     firstLaunch: false,
     ready: false,
 
-    selectAccount: (accountId) => {
-      set({ activeAccountId: accountId })
-      call('account:select', { accountId })
-    },
-    selectTab: (accountId, tabId) => {
-      set((state) => {
-        const session = state.sessions[accountId]
-        return session ? { sessions: { ...state.sessions, [accountId]: { ...session, activeTabId: tabId } } } : {}
-      })
-      call('tab:select', { accountId, tabId })
-    },
+    selectAccount: (accountId) => call('account:select', { accountId }),
+    selectTab: (accountId, tabId) => call('tab:select', { accountId, tabId }),
     openTab: (accountId, url, options) => call('tab:open', { accountId, url, background: options?.background }),
     closeTab: (accountId, tabId) => call('tab:close', { accountId, tabId }),
     reopenClosedTab: (accountId) => call('tab:reopen', { accountId }),
@@ -98,6 +89,8 @@ export function createDesktopWorkspaceStore(bridge: ZeBridge): UseBoundStore<Sto
       fullscreen: state.fullscreen,
       adblock: state.adblock,
       app: state.app,
+      notificationStatus: state.notificationStatus,
+      updates: state.updates,
     })
   }
   bridge.onState(apply)

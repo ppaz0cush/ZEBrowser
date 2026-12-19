@@ -31,12 +31,7 @@ $version = (& node --version).TrimStart('v')
 if ([int]($version.Split('.')[0]) -lt 24) { Fail "Node.js $version is too old. Install Node.js 24 or newer from https://nodejs.org." }
 if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { Fail 'npm was not found. Reinstall Node.js from https://nodejs.org.' }
 Write-Host "Node.js $version"
-# Checked first so nobody waits for the tests: the build replaces release\ and must never delete personal data.
-$usedData = Get-ChildItem -LiteralPath (Join-Path $repo 'release') -Directory -ErrorAction SilentlyContinue |
-  Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'data') } | Select-Object -First 1
-if ($usedData) {
-  Fail "$(Join-Path $usedData.FullName 'data') contains personal data: ZE Browser was started from the build folder. Move that folder out of 'release' (for example to D:\Apps), then run Build-Portable.bat again. To update a moved copy, drag the new ZIP onto its Update.bat."
-}
+Run 'node scripts/check-package-target.mjs'
 
 Step 'Installing locked dependencies (npm ci)'
 Run 'npm ci --no-audit --no-fund'
@@ -48,12 +43,15 @@ Run 'npm run lint'
 Run 'npm run typecheck'
 Run 'npm run test'
 Run 'npm run test:integration'
-if ($Quick) { Write-Host 'End-to-end tests skipped (-Quick).' -ForegroundColor Yellow } else { Run 'npm run test:e2e' }
+if ($Quick) { Write-Host 'End-to-end and UI tests skipped (-Quick).' -ForegroundColor Yellow } else {
+  Run 'npm run test:e2e'
+  Run 'npm run test:ui'
+}
 
 Step 'Building and packaging the portable app'
 Run 'npm run package -- --smoke-test'
 
-$zip = Get-ChildItem -LiteralPath (Join-Path $repo 'release') -Filter '*.zip' | Select-Object -First 1
+$zip = Get-ChildItem -LiteralPath (Join-Path $repo 'release\verified') -Filter '*.zip' | Select-Object -First 1
 Write-Host "`nDone." -ForegroundColor Green
-Write-Host "Portable folder: $(Join-Path $repo 'release\ZE Browser')  (start with Start.bat)"
+Write-Host "Portable folder: $(Join-Path $repo 'release\verified\ZE Browser')  (start with Start.bat)"
 if ($zip) { Write-Host "ZIP to copy or share: $($zip.FullName)" }
