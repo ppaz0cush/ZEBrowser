@@ -164,7 +164,9 @@ personal paths, account names or credentials.
 | `npm run test` / `test:integration` / `test:e2e` / `test:security` / `test:ui` | Individual suites |
 | `npm run test:performance` | Benchmark with 30 synthetic accounts → `docs/benchmarks/` |
 | `npm run capture:desktop` | Screenshots of the real app → `docs/screenshots/desktop-*.png` |
-| `npm run package -- --smoke-test` | Portable folder + ZIP in `release/`, smoke-tested |
+| `npm run package -- --smoke-test` | Portable folder + ZIP/manifest/checksums in `release/verified/`, smoke-tested |
+| `npm run verify:release` | Early data/PowerShell guards, all checks, real portable update tests and package smoke test |
+| `npm run release:verify` | ZIP/manifest/checksum validation; `-- --for-publication` requires clean stable-source artifacts |
 | `npm run db:generate -- --name <change>` | New SQL migration from `schema.ts` (see docs/architecture/persistence.md) |
 | `Build-Portable.bat` | One-click build for the owner |
 
@@ -199,3 +201,8 @@ feature. A test that has not been run has not passed.
 - Small commits referencing issues (`Refs #12`); include the Co-authored-by trailer of the agent if any.
 - Keep [docs/development/HANDOFF.md](docs/development/HANDOFF.md) current at checkpoints.
 - Never mark anything accepted, done or released on the owner's behalf.
+- Packaging generates `release/verified/`; never delete the entire `release` or `dist` roots.
+  A used target's data or unknown files must stop replacement. Keep real user profiles separate
+  from the disposable portable fixtures.
+- Follow [docs/releases/README.md](docs/releases/README.md); publish/tag only owner-approved
+  source. Preparing release tooling does not approve a merge or publication.

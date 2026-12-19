@@ -18,6 +18,7 @@ mandatory rules in [REQUIREMENTS.md](../../REQUIREMENTS.md); the overview in
 | [0009](0009-typescript-and-linting.md) | TypeScript 6, ESLint + typescript-eslint, Prettier, dependency-cruiser | Accepted |
 | [0010](0010-test-strategy.md) | Test strategy: real app, local test site, synthetic data | Accepted |
 | [0011](0011-portable-packaging.md) | electron-builder "dir" + own portable assembly + ZIP + Update.bat | Accepted |
+| [0012](0012-notifications-and-manual-updates.md) | Restricted account notifications, native zoom persistence, manual verified updates and recoverable release tooling | Implemented; owner acceptance pending |
 
 Several of these decisions were taken during the autonomous v0.2 build; the ones that touch
 product behaviour are listed for owner review in [PRODUCT.md](../../PRODUCT.md).

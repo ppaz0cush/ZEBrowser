@@ -1,7 +1,7 @@
 # Development handoff
 
 Concise state for the next agent or developer. Update at every meaningful checkpoint.
-Last update: 2026-12-19, end of the overnight autonomous build.
+Last update: 2026-12-19, continuation of #37, #32, #61 and #62.
 
 ## Where things are
 
@@ -12,9 +12,26 @@ Last update: 2026-12-19, end of the overnight autonomous build.
   end-to-end (desktop app, incl. security) and UI tests. `npm run verify:release` adds the portable
   package and its smoke test. CI runs the same on `windows-latest` for every push.
 - Product state per issue: GitHub Project "ZE Browser" (#2). Specs of current behaviour:
-  `openspec/specs/` (9 capabilities, 37 requirements).
+  `openspec/specs/` (9 capabilities, 45 requirements); three verified continuation changes are
+  archived under `openspec/changes/archive/2026-12-19-*`.
 
 ## Current phase
+
+Continuation implementation and full release verification are complete on `develop`; draft PR #69
+tracks the work. No new owner feedback was found on waiting items. Do not mark acceptance,
+merge `main`, tag or publish without the owner.
+
+- #37: account-labelled main-process notifications, click routing/wake, optional Windows shortcut
+  setup, restricted main-frame preload; unsupported frames/workers denied.
+- #32: Chromium already remembers zoom within each account. Verified with native tests; no
+  competing database store or migration added.
+- #61: manual stable-release check, validated manifests/downloads, independent Windows worker,
+  readiness handoff, data-preserving replacement/recovery and automatic restart.
+- #62: release manifest/SHA256SUMS, guards and owner-gated release procedure.
+- Builds now generate `release/verified/`; existing used `release/ZE Browser/data` was not touched.
+- Direct native portable tests keep production fuses unchanged and use temporary renderer-only CDP.
+  Windows detached PowerShell can exit without executing; use the tested independent worker.
+  Literal `ProcessStartInfo` avoids bracket-path restart failures.
 
 v0.2 (core multi-account browser) implemented, plus most of v0.3–v0.5. Everything implemented is
 covered by automated tests and waits for owner acceptance (status *Waiting for Owner*, or
@@ -34,15 +51,17 @@ instance, graceful shutdown · security baseline · no network traffic of the ap
 
 ## Test results at this checkpoint
 
-Unit 25 · integration 15 · end-to-end 19 + security 7 (real Electron app) · UI (mock mode, Edge) 14
-· portable smoke test · benchmark (30 accounts; `docs/benchmarks/`). All passing.
+`npm run verify:release` passed: **30 unit, 21 integration, 38 E2E (30 browser + 8 security),
+14 mock-mode UI**, early data/PowerShell guards, lint/boundaries, types, artifact checks and
+unmodified portable smoke test. Native portable updates preserve both synthetic logins through
+automatic restart. No tests failed or were skipped. `npm run release:verify` independently passed.
 
 ## Known gaps / next steps
 
-1. Clicking a desktop notification does not switch account; toasts of the unregistered portable
-   app may not appear (#37).
-2. Zoom not remembered after restart (#32); clear one account's data (#50).
-3. In-app "Check for updates" (#61); release process (#62); user guide (#63).
+1. Process owner acceptance/feedback on #37, #32, #61 and #62 and the draft PR. Never merge or
+   publish without approval. Confirm the latest Windows CI run with `gh run list`.
+2. Clear one account's data (#50); first release user guide (#63).
+3. No stable release is published yet. #62 prepares release tooling; publication remains owner-gated.
 4. Pages are hidden (blank) under menus and dialogs (#65); mock code in the desktop bundle (#66).
 5. npm audit advisories in build tools only (#68).
 6. Screen sharing refused (#67, idea).

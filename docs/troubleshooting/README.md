@@ -99,10 +99,11 @@ Settings › Website permissions, where you can also forget them.
 
 ### Desktop notifications do not appear
 
-Notifications use Electron's defaults and may not appear for the portable app, which is not
-registered with Windows; clicking one does not switch to the account yet. Unread counts in the
-sidebar work independently of this
-([#37](https://github.com/ppaz0cush/ZEBrowser/issues/37)).
+Enable **Settings > Notifications > Enable Windows notifications** in the portable build.
+This creates an optional app-owned Start Menu shortcut without installation or administrator
+rights. Also check Windows notification settings and Focus Assist. The website needs permission,
+the app-wide switch must be on and the account must allow pop-ups. Unread badges work independently.
+Persistent service-worker/push notifications and rich action buttons are not supported.
 
 ### Where are my downloads?
 
@@ -112,8 +113,21 @@ it in its folder.
 
 ### Zoom resets after a restart
 
-Known gap: zoom works while the app runs but is not remembered after a restart yet
-([#32](https://github.com/ppaz0cush/ZEBrowser/issues/32)).
+Zoom is remembered by Chromium per website within each isolated account session. Reset with
+Ctrl+0. Configuration-only import does not include Chromium profile preferences; moving to a
+new computer can require selecting zoom again.
+
+### Updates are unavailable or fail
+
+**Settings > About > Check for updates** is manual. No stable release has been published yet.
+GitHub can rate-limit checks: retry later rather than supplying credentials. Development and
+custom-data profiles cannot replace program files.
+
+Finish downloads/calls and save website drafts before **Download and restart**. A corrupted
+download is refused before closing the app. Update diagnostics are in `data\updates\`.
+`Start.bat` recovers interrupted program replacement; `data\` is never reset. If the new program
+already migrated the database, an older program may need the pre-upgrade database backup instead
+of automatic downgrade.
 
 ## Building and developing
 

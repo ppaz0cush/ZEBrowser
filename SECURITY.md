@@ -24,7 +24,8 @@ the next release; only the latest version receives security fixes.
 ## Principles
 
 1. **Websites are untrusted.** Every page and popup runs in Chromium's sandbox with context
-   isolation and without Node.js. Websites get no preload script and no access to the app.
+   isolation and without Node.js. A restricted notification-only preload never exposes the
+   privileged UI bridge, files, account choices or arbitrary IPC.
 2. **Deny by default.** Permissions, devices, screen sharing, navigation outside the web and new
    windows of the app's own UI are refused unless explicitly allowed.
 3. **One narrow, validated door** between the UI and the main process.
@@ -36,7 +37,7 @@ the next release; only the latest version receives security fixes.
 | Area | Protection | Code | Verified by |
 |---|---|---|---|
 | Account isolation | Each account has its own persistent Chromium session (`persist:<accountId>`); cookies, storage, cache and service workers are never shared. Popups and new tabs stay in the opener's account. | `src/infrastructure/browser/account-sessions.ts`, `view-engine.ts` | End-to-end tests |
-| Web pages and popups | `sandbox`, `contextIsolation`, no Node.js (also in frames and workers), `webSecurity` on, no insecure content on secure pages, no `<webview>`, no preload, `safeDialogs`. Developer tools are off in packaged builds. | `view-engine.ts` | `tests/security` checks every web contents |
+| Web pages and popups | `sandbox`, `contextIsolation`, no Node.js (also in frames and workers), `webSecurity` on, no insecure content on secure pages, no `<webview>`, `safeDialogs`; notification-only main-frame preload. Developer tools are off in packaged builds. | `view-engine.ts`, `notifications.ts` | `tests/security` and portable tests |
 | App interface | Served from the private origin `app://ui` (only files of the built UI); strict Content-Security-Policy as header and meta tag (scripts only from the app, no inline scripts, no frames, plugins or form submissions); the UI cannot navigate away or open windows; its preload script exposes only the typed `window.ze` bridge. | `src/bootstrap/app-protocol.ts`, `main-window.ts`, `vite.shared.ts` | `tests/security` |
 | UI ↔ main process messages | One channel. The sender must be the main window's top frame on the app origin; every payload is validated against a zod schema; unknown commands are rejected; internal errors are logged, not returned. | `src/infrastructure/ipc/command-server.ts`, `src/core/ipc/contract.ts` | `tests/security` |
 | Navigation | Pages may navigate only to `http:`/`https:` addresses; `file:` and other schemes are refused; the address bar accepts only web addresses; `<webview>` attachment is blocked everywhere. | `view-engine.ts`, `src/core/domain/navigation.ts` | `tests/security` |
@@ -44,7 +45,9 @@ the next release; only the latest version receives security fixes.
 | Links to other applications | `mailto:`, `tel:`, app links: confirmed every time, never remembered. Protocols abused to run code or internal to the app (`ms-msdt:`, `search-ms:`, `ms-officecmd:`, `ms-appinstaller:`, `shell:`, `file:`, `javascript:` and others) are never handed to Windows. | `permissions.ts` | `tests/security` |
 | Downloads | Saved to the Windows Downloads folder under a cleaned, unique name (folder parts and invalid characters removed; existing files never overwritten). Files are opened only when you click *Open*. | `src/infrastructure/browser/downloads.ts`, `file-names.ts` | Unit and end-to-end tests |
 | Imports | Configuration files are size-limited and validated (format, version, ids used as folder names, addresses, pictures) before a preview is shown; session data in a file is ignored. | `src/core/domain/backup.ts` | Unit and end-to-end tests |
-| Electron binary | Fuses: run-as-Node off, `NODE_OPTIONS` ignored, `--inspect` arguments ignored, cookie encryption on, app code only from the asar archive, no extra privileges for `file://`. | `electron-builder.yml` | Build configuration (no automated check yet) |
+| Electron binary | Fuses: run-as-Node off, `NODE_OPTIONS` ignored, `--inspect` arguments ignored, cookie encryption on, app code only from the asar archive, no extra privileges for `file://`. | `electron-builder.yml` | Portable fixture checks and unmodified-binary smoke test |
+| Website notifications | Strict bounded messages and per-document tokens; account/origin derived from the main-frame sender and session. Permission/preferences are rechecked. No image paths or toast XML are accepted from websites; notification bodies are not logged or stored in the application database. Unsupported frames/workers are denied. | `notifications.ts`, `permissions.ts`, `src/preload/notifications.ts` | Unit, security, native routing and hardened portable tests |
+| Portable updates | Fixed official GitHub release source, HTTPS redirects to allowed GitHub hosts, no website cookies, bounded metadata and SHA-256 checks. Archive traversal, duplicates, links, device names, data and excessive size are refused. Exclusive update lock/journal, same-volume replacement and recoverable wrapper rollback preserve personal data. | `src/infrastructure/updates`, `resources/portable/tools/update.ps1` | Unit, integration and real portable-update tests |
 | Data locality | All data in the data folder next to the app; development and tests use separate folders; an account's login data is deleted with the account. | `src/infrastructure/platform/data-paths.ts`, `profile-cleaner.ts` | Unit, end-to-end and portable smoke tests |
 
 ## Credentials
@@ -67,8 +70,8 @@ the next release; only the latest version receives security fixes.
 
 - No telemetry, analytics or usage statistics. Electron's crash reporter is not started; nothing is
   uploaded. No app account, no cloud sync, no own server.
-- No automatic update checks. A manual "Check for updates" button is planned
-  ([#61](https://github.com/ppaz0cush/ZEBrowser/issues/61)).
+- No automatic update checks. The About button contacts GitHub only when clicked; downloading
+  and restarting requires another explicit user action.
 
 Network traffic:
 
@@ -78,12 +81,19 @@ Network traffic:
 | Website icons (favicons) | When a page announces its icon | Fetched through the same account's session |
 | `raw.githubusercontent.com` — Ghostery adblocker repository (EasyList, EasyPrivacy, Peter Lowe's list, uBlock Origin filters, and the stand-in scripts and images used by redirect rules) | When ad blocking is on and no lists are cached, when the cache is older than 7 days, or when you click *Update now* | Not sent through an account session (no account cookies); an HTTP error never replaces cached lists |
 | Your default browser or another application | Only when you choose *Open link in default browser* or confirm a link to another application | Handed to Windows |
+| GitHub Releases API and allowed GitHub download CDN | Only when you choose Check for updates or Download and restart | HTTPS, no website cookies or credentials; manifest and artifact checksums verified |
 
-Nothing else is contacted by the app itself — no update checks, crash reports or spell-check
+Nothing else is contacted by the app itself — no automatic update checks, crash reports or spell-check
 dictionary downloads. A security test verifies this in every test run: it records Chromium's
 network log for a whole session (adding an account, typing misspelled words, opening Settings) and
 fails if any server other than the local test site was contacted (test mode loads the filter lists
 from that site).
+Update tests separately prove zero update requests before the action, explicit checks/retries,
+no website cookies, rejection of corrupted/foreign artifacts and data-preserving restart.
+
+Windows notification registration is optional and explicit. It creates/removes one app-owned
+Start Menu shortcut for the portable data root, with a stable identity and Toast Activator CLSID.
+It requires no installer or administrator privileges. Windows may still suppress banners.
 
 **Logs** (`data\logs\main.log`, rotated at 1 MB) record website origins only (for example
 `https://www.facebook.com`), never full addresses, page content, cookies or form data. They can

@@ -62,7 +62,10 @@ workspaces that hide accounts, per-tab or per-site ad-block rules, enterprise/te
 | Sleeping | Default idle time 15 minutes (provisional); never while audio, camera/microphone, downloads or popups are active | After real use |
 | Storage | SQLite instead of the earlier "versioned JSON file" proposal (brief preference; safer transactions) | — |
 | Adblock engine | Ghostery's core filter engine with network filtering only (its Electron adapter breaks with many sessions) | Cosmetic filtering later |
-| Updates | Update.bat from a downloaded ZIP; the in-app "Check for updates" button is still planned (#61) | — |
+| Updates | Manual in-app check against stable GitHub Releases; verified Download and restart, or Update.bat. No automatic checks and no own backend | #61 |
+| Notification delivery | Main-process account-labelled notifications; click routes to the account/tab, including sleeping accounts. Optional Windows shortcut setup is explicit and independent per portable copy | #37 |
+| Website zoom | Chromium already persists independent website zoom within each account. Verified rather than adding competing storage; profile preferences are not configuration exports | #32 |
+| Release preparation | Checksummed artifacts and an owner-gated release procedure are implemented. Nothing is published or accepted automatically | #62 |
 | Notification settings | "Badge only" and "Off" (per account) and the app-wide switch also block desktop pop-ups of websites that were allowed before; the option "Show unread badge" was renamed "Badge and pop-ups" | #37 |
 | Damaged settings | Automatic verified copies (newest 5, about a minute after a change and on close); a damaged or missing settings file asks before restoring the newest usable copy (default) or starting empty; the damaged file is kept | #56 |
 | Spell checking | Kept on in web pages: measured to download nothing on Windows (network-log test) | If that changes |
