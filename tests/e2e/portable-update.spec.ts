@@ -1,10 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { startReleaseServer } from '../test-site/release-server'
 import type { ZeBridge } from '@core/ipc/contract'
-import { closePortable, copyPortable, disposePortable, preparePortableFixtures } from './portable-fixture'
-import { expect, test } from './fixtures'
+import { closePortable, copyPortable, disposePortable, preparePortableFixtures, shortPortableExecutable } from './portable-fixture'
+import { expect, ROOT, test } from './fixtures'
 import { NativePortable } from './native-portable'
 
 let fixtures: Awaited<ReturnType<typeof preparePortableFixtures>>
@@ -22,7 +23,10 @@ test('a real portable update downloads, verifies, replaces only programs and res
   const server = await startReleaseServer(fixtures.manifest, fixtures.zip)
   const ze = new NativePortable(portable.exe, portable.data, site)
   try {
-    await ze.launch({ ZE_UPDATE_TEST_SERVER: server.origin })
+    const shortExe = shortPortableExecutable(portable.exe)
+    expect(shortExe.toLowerCase()).not.toBe(portable.exe.toLowerCase())
+    expect(realpathSync.native(shortExe)).toBe(realpathSync.native(portable.exe))
+    await ze.launch({ ZE_UPDATE_TEST_SERVER: server.origin }, shortExe)
     await ze.addAccount('Account A', '/account?acct=A')
     await ze.signIn(await ze.page('acct=A'), 'Alice')
     await ze.addAccount('Account B', '/account?acct=B')
@@ -35,6 +39,26 @@ test('a real portable update downloads, verifies, replaces only programs and res
     expect(server.calls).toHaveLength(0)
     await ze.ui.getByRole('button', { name: 'Check for updates' }).click()
     await expect(ze.ui.getByRole('button', { name: 'Download and restart' })).toBeEnabled()
+    const preflight = spawnSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-File',
+        resolve(ROOT, 'resources/portable/tools/update.ps1'),
+        '-Root',
+        realpathSync.native(portable.root),
+        '-ZipPath',
+        fixtures.zip,
+        '-ValidateOnly',
+        '-NonInteractive',
+      ],
+      { encoding: 'utf8', timeout: 30_000 },
+    )
+    expect(preflight.status, preflight.stdout + preflight.stderr).toBe(1)
+    expect(preflight.stdout).toContain('Close other ZE Browser processes')
     const originalProcess = ze.process
     const requestStart = site.requests.length
     const prepared = ze.ui.evaluate(
@@ -136,6 +160,7 @@ test('the hardened portable preload routes website notifications to the main-pro
     await page.evaluate(() => {
       new Notification('Portable notification fixture', { body: 'Synthetic account notification' })
     })
+
     await expect
       .poll(() => {
         const db = new DatabaseSync(join(portable.data, 'application.db'), { readOnly: true })
@@ -148,6 +173,22 @@ test('the hardened portable preload routes website notifications to the main-pro
       })
       .toContain('"accountId"')
     expect(await page.evaluate(() => ('ze' in window ? typeof window.ze : 'undefined'))).toBe('undefined')
+  } finally {
+    await ze.close()
+    disposePortable(portable.temp, portable.exe)
+  }
+})
+
+test('a portable app launched through a junction cannot replace programs', async ({ site }) => {
+  const portable = copyPortable(fixtures.base)
+  const linked = join(portable.temp, 'linked')
+  symlinkSync(portable.root, linked, 'junction')
+  const ze = new NativePortable(join(linked, 'app', 'ZE Browser.exe'), portable.data, site)
+  try {
+    await ze.launch()
+    const state = await ze.ui.evaluate(() => (window as typeof window & { ze: ZeBridge }).ze.invoke('state:get', {}))
+    expect(state.updates.canInstall).toBe(false)
+    expect(existsSync(join(portable.root, 'app.previous'))).toBe(false)
   } finally {
     await ze.close()
     disposePortable(portable.temp, portable.exe)

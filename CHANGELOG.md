@@ -57,6 +57,10 @@ versions follow the milestones in the GitHub Project. Nothing has been released 
   longer bounce selection and unexpectedly close the find bar.
 - Portable update hashing and process checks use built-in .NET APIs, avoiding missing Windows
   PowerShell modules on some machines and hosted CI runners.
+- Updates recognize Windows short directory names without allowing linked launches, and the
+  updater correctly identifies the running application before replacing its files.
+- Program replacement and rollback wait briefly for Windows to release busy files; persistent
+  locks produce an explicit failure without resetting personal data.
 - The approved v0.1 prototype interface is now the desktop app's interface. With sample data it
   remains available in a normal browser ("mock mode", `npm run dev:ui`) for UI review.
 - The configuration is stored in a SQLite database (`data\application.db`) instead of the

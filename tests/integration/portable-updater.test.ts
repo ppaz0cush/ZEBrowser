@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, it } from 'vitest'
@@ -165,3 +165,86 @@ it('rolls back a locked wrapper file and completes recovery after the lock is re
     rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 }, 60_000)
+
+it('waits for a transient program-file lock before replacing programs', async () => {
+  const { temp, root } = fixture()
+  const ready = join(temp, 'ready')
+  const locker = spawn(
+    'powershell.exe',
+    [...powershell, resolve(ROOT, 'tests/fixtures/update-lock.ps1'), '-File', join(root, 'app', 'ZE Browser.exe'), '-Ready', ready],
+    { stdio: 'ignore' },
+  )
+  let updater: ReturnType<typeof spawn> | undefined
+  try {
+    for (let attempt = 0; attempt < 100 && !existsSync(ready); attempt++) await new Promise((done) => setTimeout(done, 20))
+    expect(existsSync(ready)).toBe(true)
+    const worker = spawn('powershell.exe', [...powershell, SCRIPT, '-Root', root, '-ZipPath', archive(temp), '-NonInteractive'])
+    updater = worker
+    let output = ''
+    worker.stdout.on('data', (chunk: Buffer) => {
+      output += chunk.toString()
+    })
+    worker.stderr.on('data', (chunk: Buffer) => {
+      output += chunk.toString()
+    })
+    const exited = new Promise<number | null>((done, reject) => {
+      worker.once('exit', done)
+      worker.once('error', reject)
+    })
+    for (let attempt = 0; attempt < 100 && !output.includes('Waiting for Windows') && updater.exitCode === null; attempt++)
+      await new Promise((done) => setTimeout(done, 20))
+    expect(output).toContain('Waiting for Windows')
+    const unlocked = new Promise<void>((done) => locker.once('exit', () => done()))
+    locker.kill()
+    await unlocked
+    expect(await exited, output).toBe(0)
+    expect(readFileSync(join(root, 'app', 'ZE Browser.exe'), 'utf8')).toBe('MZ new programs')
+    expect(readFileSync(join(root, 'app.previous', 'ZE Browser.exe'), 'utf8')).toBe('MZ old programs')
+    kept(root)
+  } finally {
+    if (updater?.exitCode === null && updater.signalCode === null) {
+      const worker = updater
+      const stopped = new Promise<void>((done) => worker.once('exit', () => done()))
+      worker.kill()
+      await stopped
+    }
+    if (locker.exitCode === null && locker.signalCode === null) {
+      const stopped = new Promise<void>((done) => locker.once('exit', () => done()))
+      locker.kill()
+      await stopped
+    }
+    rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+}, 30_000)
+
+it('preserves the original application and reports a persistent program-file lock', async () => {
+  const { temp, root } = fixture()
+  const ready = join(temp, 'ready')
+  const locker = spawn(
+    'powershell.exe',
+    [...powershell, resolve(ROOT, 'tests/fixtures/update-lock.ps1'), '-File', join(root, 'app', 'ZE Browser.exe'), '-Ready', ready],
+    { stdio: 'ignore' },
+  )
+  try {
+    for (let attempt = 0; attempt < 100 && !existsSync(ready); attempt++) await new Promise((done) => setTimeout(done, 20))
+    expect(existsSync(ready)).toBe(true)
+    const result = run(root, ['-ZipPath', archive(temp)])
+    expect(result.status, result.stdout + result.stderr).toBe(1)
+    expect(result.stdout).toContain('program files are still locked')
+    expect(readFileSync(join(root, 'app', 'ZE Browser.exe'), 'utf8')).toBe('MZ old programs')
+    expect(readFileSync(join(root, 'VERSION.txt'), 'utf8')).toBe('0.1.0')
+    expect(existsSync(join(root, 'app.previous'))).toBe(false)
+    expect(existsSync(join(root, '.ze-update-journal'))).toBe(false)
+    expect(readdirSync(root).some((file) => file.startsWith('.ze-update-'))).toBe(false)
+    const outcome: unknown = JSON.parse(readFileSync(join(root, 'data', 'updates', 'result.json'), 'utf8'))
+    expect(outcome).toMatchObject({ status: 'failed' })
+    kept(root)
+  } finally {
+    if (locker.exitCode === null && locker.signalCode === null) {
+      const stopped = new Promise<void>((done) => locker.once('exit', () => done()))
+      locker.kill()
+      await stopped
+    }
+    rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+}, 30_000)
