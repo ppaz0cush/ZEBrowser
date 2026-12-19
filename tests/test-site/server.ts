@@ -56,6 +56,7 @@ const LINKS_PAGE = (query: string) =>
 <a id="blank" target="_blank" href="/account${query}${query ? '&' : '?'}from=blank">target=_blank link</a><br>
 <button id="open-tab" onclick="window.open('/account${query}${query ? '&' : '?'}from=open')">window.open (new tab)</button><br>
 <button id="open-popup" onclick="window.open('/popup${query}','signin','width=480,height=560')">Sign-in popup</button><br>
+<button id="hostile-popup" onclick="window.open('/popup${query}','hostile','frame=false,kiosk=true,fullscreen=true,alwaysOnTop=true,closable=false,skipTaskbar=true,transparent=true,opacity=0.1,modal=true,width=50000,height=50000,left=-9000,top=-9000')">Hostile popup</button><br>
 <a id="mailto" href="mailto:someone@example.invalid">mailto link</a><br>
 <a id="plain" href="/account${query}${query ? '&' : '?'}from=ctrl">plain link (Ctrl+click opens a background tab)</a><br>
 <a id="custom-protocol" href="ze-test-app://open">custom app link</a><br>
@@ -183,6 +184,43 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
         page(
           'Notifications',
           '<h1>Notifications</h1><button id="ask" onclick="Notification.requestPermission().then(r=>result.textContent=r)">Ask</button><p>Result: <b id="result">-</b></p>',
+        ),
+      )
+    case '/media':
+      return send(
+        response,
+        200,
+        page(
+          'Camera and microphone',
+          `<h1>Devices</h1><button id="mic">Microphone</button><button id="cam">Camera</button><p>Result: <b id="result">-</b></p>
+<script>
+async function ask(constraints) {
+  try { const stream = await navigator.mediaDevices.getUserMedia(constraints); result.textContent = 'granted:' + stream.getTracks().map((t) => t.kind).join('+'); stream.getTracks().forEach((t) => t.stop()) }
+  catch (error) { result.textContent = error.name }
+}
+document.getElementById('mic').onclick = () => ask({ audio: true })
+document.getElementById('cam').onclick = () => ask({ video: true })
+</script>`,
+        ),
+      )
+    case '/screen':
+      return send(
+        response,
+        200,
+        page(
+          'Screen sharing',
+          `<h1>Screen sharing</h1><button id="share">Share screen</button><button id="legacy">Legacy desktop capture</button><p>Result: <b id="result">-</b></p>
+<script>
+async function capture(request) {
+  try { const stream = await request(); result.textContent = 'shared:' + stream.getVideoTracks().length; stream.getTracks().forEach((t) => t.stop()) }
+  catch (error) { result.textContent = error.name }
+}
+document.getElementById('share').onclick = () => capture(() => navigator.mediaDevices.getDisplayMedia({ video: true, audio: true }))
+document.getElementById('legacy').onclick = () => capture(() => navigator.mediaDevices.getUserMedia({
+  audio: { mandatory: { chromeMediaSource: 'desktop' } },
+  video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: 'screen:-1:0' } },
+}))
+</script>`,
         ),
       )
     case '/unsaved':

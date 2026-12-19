@@ -1,5 +1,5 @@
 import { defineConfig } from 'electron-vite'
-import { fromRoot, mainAliases, rendererConfig } from './vite.shared.ts'
+import { bundledPackages, fromRoot, mainAliases, rendererConfig } from './vite.shared.ts'
 
 /**
  * Build of the desktop app: main process (src/bootstrap/main.ts and everything it imports),
@@ -7,6 +7,7 @@ import { fromRoot, mainAliases, rendererConfig } from './vite.shared.ts'
  */
 export default defineConfig({
   main: {
+    plugins: [bundledPackages('main')],
     resolve: { alias: mainAliases },
     build: {
       outDir: fromRoot('out/main'),
@@ -14,6 +15,7 @@ export default defineConfig({
     },
   },
   preload: {
+    plugins: [bundledPackages('preload')],
     resolve: { alias: { '@core': fromRoot('src/core') } },
     build: {
       outDir: fromRoot('out/preload'),
@@ -25,7 +27,7 @@ export default defineConfig({
     },
   },
   renderer: {
-    ...rendererConfig(),
+    ...rendererConfig('desktop'),
     build: {
       outDir: fromRoot('out/renderer'),
       rolldownOptions: { input: fromRoot('src/renderer/index.html') },

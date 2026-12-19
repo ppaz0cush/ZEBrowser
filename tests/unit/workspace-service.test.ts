@@ -12,6 +12,8 @@ class FakeEngine implements BrowserEngine {
   navigated: { tabId: TabId; url: string }[] = []
   discarded: string[] = []
   deleted: string[] = []
+  cleared: { accountId: string; scope: string }[] = []
+  reloaded: TabId[] = []
   busy = new Map<string, Partial<AccountActivity>>()
 
   createTab(accountId: string, tab: TabSeed) {
@@ -25,7 +27,9 @@ class FakeEngine implements BrowserEngine {
   }
   goBack() {}
   goForward() {}
-  reload() {}
+  reload(tabId: TabId) {
+    this.reloaded.push(tabId)
+  }
   stop() {}
   showTab(tabId: TabId | null) {
     this.shown.push(tabId)
@@ -35,6 +39,10 @@ class FakeEngine implements BrowserEngine {
   }
   deleteAccountData(accountId: string) {
     this.deleted.push(accountId)
+  }
+  clearAccountData(accountId: string, scope: string) {
+    this.cleared.push({ accountId, scope })
+    return Promise.resolve()
   }
   activity(accountId: string): AccountActivity {
     return { audible: false, capturing: false, downloading: false, popups: false, ...this.busy.get(accountId) }
@@ -165,6 +173,30 @@ describe('WorkspaceService', () => {
     expect(service.getRuntime()).toMatchObject({ activeAccountId: id, firstLaunch: false })
     expect(engine.created.at(-1)?.tab.url).toBe('https://linkedin.com/')
     expect(() => service.addAccount({ ...config.accounts[0], homeUrl: 'not a url' })).toThrow(WorkspaceError)
+  })
+
+  it('clears one account’s website data: the cache keeps pages, signing out reloads only its open pages', async () => {
+    const { service, engine, session } = setup()
+    service.start()
+    service.selectAccount('a1')
+    const pageA1 = session('a1').activeTabId!
+    const pageA2 = session('a2').activeTabId!
+
+    await service.clearAccountData('a1', 'cache')
+    expect(engine.cleared).toEqual([{ accountId: 'a1', scope: 'cache' }])
+    expect(engine.reloaded).toEqual([])
+
+    await service.clearAccountData('a1', 'everything')
+    expect(engine.cleared.at(-1)).toEqual({ accountId: 'a1', scope: 'everything' })
+    expect(engine.reloaded).toEqual([pageA1])
+    expect(engine.reloaded).not.toContain(pageA2)
+    expect(service.getConfig().accounts.map((account) => account.id)).toEqual(['a1', 'a2', 'a3'])
+
+    // A sleeping account has no pages to reload; its data is still cleared.
+    await service.clearAccountData('a3', 'everything')
+    expect(engine.cleared.at(-1)).toEqual({ accountId: 'a3', scope: 'everything' })
+    expect(engine.reloaded).toEqual([pageA1])
+    await expect(service.clearAccountData('missing', 'cache')).rejects.toBeInstanceOf(WorkspaceError)
   })
 
   it('deletes an account: closes its pages, deletes its login data and activates a neighbour', () => {

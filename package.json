@@ -1,9 +1,9 @@
 {
   "name": "ze-browser",
   "productName": "ZE Browser",
-  "version": "0.2.0-dev",
+  "version": "1.0.0",
   "description": "Portable Windows browser for many independent website accounts with one-click switching.",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "main": "out/main/index.js",
@@ -22,7 +22,7 @@
     "test": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
     "test:e2e": "electron-vite build && playwright test -c playwright.e2e.config.ts",
-    "test:security": "vitest run --project unit tests/unit/security.test.ts && electron-vite build && playwright test -c playwright.e2e.config.ts tests/security",
+    "test:security": "vitest run --project unit tests/unit/security.test.ts tests/unit/security-rules.test.ts && electron-vite build && playwright test -c playwright.e2e.config.ts tests/security",
     "test:performance": "electron-vite build && node scripts/benchmark.ts",
     "test:ui": "playwright test -c playwright.ui.config.ts",
     "db:generate": "drizzle-kit generate",
@@ -75,5 +75,15 @@
     "esbuild@0.25.12": true,
     "esbuild@0.28.2": true,
     "electron-winstaller": false
+  },
+  "overrides": {
+    "tar": "^8.1.10",
+    "app-builder-lib": {
+      "semver": "^7.8.6",
+      "minimatch": "^11.0.18"
+    },
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.25.12"
+    }
   }
 }

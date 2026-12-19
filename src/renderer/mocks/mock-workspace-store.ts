@@ -323,6 +323,8 @@ export function createMockWorkspaceStore(): UseBoundStore<StoreApi<WorkspaceStat
       },
 
       markRead: (accountId) => set((state) => withSession(state, accountId, (session) => ({ ...session, unread: 0, activity: false }))),
+      // Simulated websites keep no data: clearing always succeeds.
+      clearAccountData: () => Promise.resolve(true),
 
       simulateNotification: () => {
         const state = get()

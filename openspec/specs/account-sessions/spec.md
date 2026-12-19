@@ -48,3 +48,37 @@ The system SHALL show an unread count for an account when one of its pages shows
 #### Scenario: Count from title
 - **WHEN** a page of an account changes its title to "(3) Inbox"
 - **THEN** the account shows 3 in the sidebar
+
+### Requirement: Clear one account's website data
+The system SHALL let the user clear the website data of a single account without deleting it,
+either the cache only (logins are kept) or everything (cookies, website storage, service workers
+and caches; the account is signed out of every website). Clearing SHALL NOT change any other
+account, and SHALL keep the account's name, group, tabs, settings, remembered website permissions
+and zoom levels. After signing out, the account's open pages SHALL reload and its popups SHALL close.
+
+#### Scenario: Clear the cache
+- **WHEN** the user clears the cache of a signed-in account
+- **THEN** the account stays signed in after reloading its page
+
+#### Scenario: Sign out and clear everything
+- **WHEN** the user chooses "Sign out and clear everything" for one account
+- **THEN** its open page reloads signed out, another account of the same website stays signed in,
+  and both states remain after restarting the application
+
+#### Scenario: Sleeping account
+- **WHEN** the user clears the website data of a sleeping account
+- **THEN** the data is cleared without loading the account's pages
+
+### Requirement: Memory use per awake account
+The system SHALL show, on request in Settings › Performance, the memory used by each awake account
+(its page, popup and frame processes), by the application's shared processes and in total, and
+SHALL let the user put a listed background account to sleep from there. Memory SHALL be measured
+only while the user views this information and SHALL NOT be stored or transmitted.
+
+#### Scenario: Awake accounts
+- **WHEN** the user opens Settings › Performance while two accounts are awake
+- **THEN** both accounts are listed with their memory, together with the shared and total memory
+
+#### Scenario: Put an account to sleep
+- **WHEN** the user chooses Sleep for a listed background account
+- **THEN** the account sleeps and is no longer listed; the active account cannot be put to sleep

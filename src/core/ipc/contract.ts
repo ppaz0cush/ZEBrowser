@@ -1,5 +1,13 @@
 import { z } from 'zod'
-import { ACCOUNT_COLORS, SIDEBAR_WIDTH, SITE_ICONS, type AccountId, type AccountSession, type WorkspaceConfig } from '../domain/types'
+import {
+  ACCOUNT_COLORS,
+  CLEAR_DATA_SCOPES,
+  SIDEBAR_WIDTH,
+  SITE_ICONS,
+  type AccountId,
+  type AccountSession,
+  type WorkspaceConfig,
+} from '../domain/types'
 import { BACKUP_LIMITS } from '../domain/backup'
 import type { ShortcutIntent } from '../shortcuts'
 import type { DesktopNotificationStatus } from './notifications'
@@ -81,6 +89,7 @@ export const commandSchemas = {
   'account:sleep': z.object({ accountId: id }),
   'account:sleepAllBackground': empty,
   'account:markRead': z.object({ accountId: id }),
+  'account:clearData': z.object({ accountId: id, scope: z.enum(CLEAR_DATA_SCOPES) }),
 
   'group:add': z.object({ name: text(BACKUP_LIMITS.nameLength) }),
   'group:rename': z.object({ groupId: id, name: text(BACKUP_LIMITS.nameLength) }),
@@ -104,8 +113,11 @@ export const commandSchemas = {
   'tab:stop': tabRef,
   'tab:home': tabRef,
 
-  /** Where the active web page is drawn (CSS pixels of the UI) and whether a menu/dialog covers it. */
-  'view:layout': z.object({ bounds: rect.nullable(), overlay: z.boolean() }),
+  /**
+   * Where the active web page is drawn (CSS pixels of the UI) and whether a menu/dialog covers it.
+   * `snapshot`: the overlay covers only part of the page, so show a still picture of it meanwhile.
+   */
+  'view:layout': z.object({ bounds: rect.nullable(), overlay: z.boolean(), snapshot: z.boolean().optional() }),
   'view:focusPage': empty,
   'find:query': z.object({ text: text(500), forward: z.boolean(), findNext: z.boolean() }),
   'find:stop': empty,
@@ -127,6 +139,7 @@ export const commandSchemas = {
   'backup:applyImport': z.object({ token: id }),
 
   'adblock:update': empty,
+  'performance:memory': empty,
   'app:openDataFolder': empty,
   'updates:check': empty,
   'updates:install': empty,
@@ -163,8 +176,18 @@ interface CommandResults {
   'backup:export': { status: 'saved' | 'cancelled'; fileName?: string }
   'backup:chooseImport': ImportChoice
   'backup:applyImport': { status: 'imported' }
+  'performance:memory': MemoryUsage
 }
 export type CommandResult<C extends CommandName> = C extends keyof CommandResults ? CommandResults[C] : void
+
+/** Memory used by the app right now, measured on request (Settings › Performance). */
+export interface MemoryUsage {
+  /** Awake accounts with live pages, largest first. */
+  accounts: { accountId: string; megabytes: number; processes: number }[]
+  /** The app's interface, GPU, network and helper processes, shared by all accounts. */
+  sharedMegabytes: number
+  totalMegabytes: number
+}
 
 export interface DownloadInfo {
   id: string
@@ -255,9 +278,18 @@ export interface Notice {
 }
 
 /** API exposed to the UI as `window.ze` by the preload script. */
+/** Still picture of the active page, shown in its place while a menu or dialog covers it. */
+export interface PageSnapshot {
+  tabId: string
+  /** JPEG image as a data: URL (allowed by the UI's content security policy). */
+  dataUrl: string
+}
+
 export interface ZeBridge {
   invoke<C extends CommandName>(command: C, payload: CommandPayload<C>): Promise<CommandResult<C>>
   onState(listener: (state: AppState) => void): () => void
   onIntent(listener: (intent: ShortcutIntent) => void): () => void
   onNotice(listener: (notice: Notice) => void): () => void
+  /** A picture of the page to show under an overlay, or null when the live page is shown again. */
+  onSnapshot(listener: (snapshot: PageSnapshot | null) => void): () => void
 }

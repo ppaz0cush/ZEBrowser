@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { AdblockState, AppInfo, DownloadInfo, FindState, PermissionDecision, PromptInfo } from '@core/ipc/contract'
+import type { AdblockState, AppInfo, DownloadInfo, FindState, PageSnapshot, PermissionDecision, PromptInfo } from '@core/ipc/contract'
 import type { DesktopNotificationStatus } from '@core/ipc/notifications'
 import type { UpdateState } from '@core/ipc/updates'
 
@@ -17,6 +17,8 @@ export interface BrowserState {
   app: AppInfo | null
   notificationStatus: DesktopNotificationStatus
   updates: UpdateState
+  /** Still picture of the page while a menu or dialog covers it. */
+  snapshot: PageSnapshot | null
 }
 
 export const useBrowserState = create<BrowserState>()(() => ({
@@ -31,4 +33,5 @@ export const useBrowserState = create<BrowserState>()(() => ({
   app: null,
   notificationStatus: { supported: false, windowsRegistered: false },
   updates: { status: 'idle', canInstall: false },
+  snapshot: null,
 }))

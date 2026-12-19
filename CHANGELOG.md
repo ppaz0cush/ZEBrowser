@@ -1,12 +1,17 @@
 # Changelog
 
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/);
-versions follow the milestones in the GitHub Project. Nothing has been released yet.
+versions follow the milestones in the GitHub Project. Releases:
+<https://github.com/ppaz0cush/ZEBrowser/releases>.
 
 ## [Unreleased]
 
+## [1.0.0] — 2026-12-19
+
+First stable personal release: all milestones v0.1–v1.0 of the GitHub Project are complete.
+
 ### Added
-- Windows desktop app (v0.2 development version). Every account is an isolated, persistent
+- Windows desktop app. Every account is an isolated, persistent
   browser session; one click in the sidebar switches account, instantly when the account is awake.
 - Accounts for any website with name, home page, group, colour, picture or initials and website
   icon; groups that can be renamed, collapsed, reordered and deleted; *Find account* (Ctrl+K).
@@ -29,6 +34,13 @@ versions follow the milestones in the GitHub Project. Nothing has been released 
 - Manual stable-release checks and verified download/restart updates. Personal data is preserved,
   program-file replacement is journalled and recoverable, and previous files are retained.
 - Release manifests, SHA-256 checksums and an owner-gated release verification/publication guide.
+- *Clear website data…* for one account (sidebar menu or Settings › Manage accounts): clear the cache
+  and stay signed in, or sign out and clear everything; other accounts are not affected (#50).
+- A still picture of the page stays visible behind menus and dialogs instead of an empty area (#65).
+- Settings › Performance › Memory use: memory of each awake account, shared processes and total,
+  with *Sleep* buttons (#46).
+- MIT licence; the portable package contains `app\LICENSE.txt` and generated
+  `app\THIRD-PARTY-NOTICES.txt` for all bundled open-source packages (#3).
 - Global ad and tracker blocker with a blocked count and weekly filter-list updates.
 - Website permission questions per account and website, remembered on request and manageable in
   Settings › Website permissions.
@@ -53,6 +65,8 @@ versions follow the milestones in the GitHub Project. Nothing has been released 
 - GitHub Project with backlog, milestones and views; automated checks on Windows (GitHub Actions).
 
 ### Changed
+- The desktop app's UI bundle no longer contains the browser mock mode (built separately; a build
+  check prevents it from coming back) (#66).
 - Account/tab selection now follows authoritative main-process state; older throttled pushes no
   longer bounce selection and unexpectedly close the find bar.
 - Portable update hashing and process checks use built-in .NET APIs, avoiding missing Windows
@@ -71,15 +85,23 @@ versions follow the milestones in the GitHub Project. Nothing has been released 
 - Every web page and popup runs sandboxed and isolated, without Node.js and without access to the app.
 - The app's interface runs on a private origin under a strict content security policy; the main
   process accepts only validated commands from it.
-- Website permissions are denied unless you allow them; device access and screen sharing are refused.
+- Website permissions are denied unless you allow them; device access (USB, HID, serial, Bluetooth) is refused.
 - Links to other applications need confirmation; protocols known to be abused (such as `ms-msdt:`)
   are always refused; web pages cannot open local files.
 - Hardened Electron build (fuses), cookies encrypted with the Windows user's key, developer tools
   disabled in packaged builds; logs record website origins only.
 - No telemetry, no cloud, no app account. A test records all network connections of a session
   and fails if the app itself contacts any server (spell checking downloads nothing).
+- Pre-release security review (#51): website popups can no longer hide their frame, origin or close
+  button, go full screen, stay on top or set icons; camera and microphone are separate permissions
+  (earlier combined answers are asked again); client certificates are never sent; electron-log's IPC
+  channel is closed; the packaged app refuses remote debugging; `Update.bat` quotes the ZIP path.
+  Screen capture stays refused: a planned picker (#67) was withdrawn because Electron 45 lets the
+  legacy `chromeMediaSource` request bypass it.
+  Downloads keep Windows' Mark of the Web. Record: `docs/security/review-2026-12-19.md`.
+- Build-tool advisories reduced from 17 (1 high) to 10 moderate in build-only tools via compatible
+  overrides (#68, `docs/security/dependencies.md`).
 
 ### Notes
-- Owner acceptance of the v0.1 prototype ([#1](https://github.com/ppaz0cush/ZEBrowser/issues/1))
-  and of the v0.2 scope ([#2](https://github.com/ppaz0cush/ZEBrowser/issues/2)) is pending.
-  Known gaps are listed in [README.md](README.md#known-limitations).
+- Decisions delegated by the owner on 2026-12-19 are recorded in PRODUCT.md. The owner's overview
+  and user guide is the wiki page *ZE Browser*.

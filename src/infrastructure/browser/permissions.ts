@@ -1,4 +1,5 @@
 import type { Session, WebContents } from 'electron'
+import { MEDIA_PERMISSIONS, rememberedMediaDecision, requestedMediaKinds } from '@core/domain/media-permissions'
 import { originOf } from '@core/domain/navigation'
 import type { PromptInfo } from '@core/ipc/contract'
 import type { PermissionStore } from '../persistence/stores'
@@ -47,6 +48,7 @@ const ASKABLE: Record<string, (mediaTypes: readonly string[]) => string> = {
 interface PendingPrompt {
   info: PromptInfo
   webContentsId: number
+  /** Called exactly once. */
   answer: (allow: boolean, remember: boolean) => void
 }
 
@@ -97,7 +99,11 @@ export class PermissionController {
       )
         return callback(false)
       const mediaTypes = 'mediaTypes' in details && Array.isArray(details.mediaTypes) ? (details.mediaTypes as string[]) : []
-      const remembered = this.deps.store.get(accountId, origin, permission)
+      const mediaKinds = requestedMediaKinds(mediaTypes)
+      const remembered =
+        permission === 'media'
+          ? rememberedMediaDecision(mediaKinds, (name) => this.deps.store.get(accountId, origin, name))
+          : this.deps.store.get(accountId, origin, permission)
       const decide = (allow: boolean) => {
         if (allow && permission === 'media') this.capturing.set(contents.id, accountId)
         if (allow && permission === 'notifications') this.notificationGrants.set(contents.id, { accountId, origin })
@@ -110,7 +116,9 @@ export class PermissionController {
         (allow, remember) => {
           if (remember) {
             this.deps.beforeRemember()
-            this.deps.store.remember({ accountId, origin, permission, allow })
+            // Camera and microphone are remembered separately, only for the devices asked for.
+            const names = permission === 'media' ? mediaKinds.map((kind) => MEDIA_PERMISSIONS[kind]) : [permission]
+            for (const name of names) this.deps.store.remember({ accountId, origin, permission: name, allow })
           }
           decide(allow)
         },
@@ -122,9 +130,16 @@ export class PermissionController {
       // Also consulted when a page shows a notification, so earlier permission no longer applies.
       if (permission === 'notifications')
         return details.isMainFrame && contents !== null && this.canNotify(contents, accountId, originOf(requestingOrigin))
+      if (permission === 'media') {
+        const kind = details.mediaType === 'audio' || details.mediaType === 'video' ? details.mediaType : null
+        return kind !== null && this.deps.store.get(accountId, originOf(requestingOrigin), MEDIA_PERMISSIONS[kind]) === true
+      }
       return this.deps.store.get(accountId, originOf(requestingOrigin), permission) === true
     })
     ses.setDevicePermissionHandler(() => false)
+    // Screen capture is refused: Electron grants "display-capture" for getDisplayMedia() and for the
+    // legacy getUserMedia({ chromeMediaSource }) alike, and the legacy request would capture the
+    // source the website names instead of the one the user chose (security review 2026-12-19).
     ses.setDisplayMediaRequestHandler((_request, callback) => callback({}))
   }
 

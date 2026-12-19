@@ -46,6 +46,14 @@ try {
     'package contains the app, Start.bat and Update.bat',
   )
   check(!existsSync(join(root, 'data')), 'package contains no personal data')
+  check(
+    readFileSync(join(root, 'app', 'LICENSE.txt'), 'utf8').includes('MIT License') &&
+      ['react ', 'zod ', 'electron-log '].every((name) =>
+        readFileSync(join(root, 'app', 'THIRD-PARTY-NOTICES.txt'), 'utf8').includes(name),
+      ) &&
+      existsSync(join(root, 'app', 'LICENSES.chromium.html')),
+    'package contains the licence and third-party notices',
+  )
 
   child = spawn(exe, [], { env, stdio: 'ignore' })
   await waitFor(() => existsSync(log) && readFileSync(log, 'utf8').includes('ui-ready'), 60_000, 'the window to open')

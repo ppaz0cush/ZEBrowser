@@ -68,7 +68,7 @@ flowchart TB
 | Layer | Contains | May import |
 |---|---|---|
 | `src/core` | Domain types and pure rules (`domain/`), the typed IPC contract (`ipc/`), keyboard shortcuts | Nothing else — no Electron, Node.js built-ins or React |
-| `src/modules` | Application logic: `workspace/` (service and ports), `sleep/`, `notifications/` | `core` — no Electron, Node.js built-ins, React or adblock library |
+| `src/modules` | Application logic: `workspace/` (service and ports), `sleep/`, `notifications/`, `performance/` | `core` — no Electron, Node.js built-ins, React or adblock library |
 | `src/infrastructure` | Adapters: `browser/`, `adblock/`, `backup/`, `ipc/`, `persistence/`, `platform/` | `core`, `modules`, Electron, Node.js, libraries — not `bootstrap`, `preload`, `renderer` |
 | `src/bootstrap` | `main.ts` (composition root), `main-window.ts`, `app-protocol.ts` | The layers it wires |
 | `src/preload` | `index.ts`: UI `window.ze`; `notifications.ts`: closed-over notification-only API for registered remote main frames | `core` and Electron's bridge APIs |
@@ -137,6 +137,18 @@ sequenceDiagram
   manifest size/SHA-256 and the ZIP are validated. A private job descriptor starts an independent
   Windows worker; the app waits for its journalled readiness before graceful shutdown. Same-volume
   program replacement and wrapper rollback leave personal data intact; `Start.bat` honours recovery.
+- **Still picture under overlays:** when a menu or dialog covers part of the page, `view:layout`
+  carries `snapshot: true`; the engine captures the page (≤ 250 ms), pushes it on `ze:snapshot` to
+  the UI only, then hides the live page. The full settings page requests no picture.
+- **Clearing an account's data:** `account:clearData` → `WorkspaceService.clearAccountData` →
+  `BrowserEngine.clearAccountData` (cache only, or cookies + storage + caches with its popups closed)
+  → open pages reload after signing out. Other accounts, permissions and zoom are untouched.
+- **Screen capture:** refused. Electron 45 reports `getDisplayMedia()` and legacy
+  `getUserMedia({ chromeMediaSource })` alike as `display-capture`, and the legacy request would
+  bypass any picker, so the permission is denied and the display-media handler returns no stream.
+- **Memory:** `performance:memory` maps the processes of each account's pages, popups and frames
+  (`ViewEngine.accountProcesses`) onto `app.getAppMetrics()` with `memoryUsage()` in
+  `src/modules/performance/`.
 - **Lazy loading:** at start-up every account is restored *asleep* with its saved tabs but no
   pages. `start()` wakes only the start-up account (last used or first, per setting) and creates a
   page for its active tab only; other tabs get a page when first shown.
@@ -199,7 +211,7 @@ UI → main process on one channel (`ze:command`); every payload is validated by
 | Area | Commands |
 |---|---|
 | State | `state:get` |
-| Accounts | `account:select`, `account:add`, `account:update`, `account:delete`, `account:move`, `account:moveToGroup`, `account:sleep`, `account:sleepAllBackground`, `account:markRead` |
+| Accounts | `account:select`, `account:add`, `account:update`, `account:delete`, `account:move`, `account:moveToGroup`, `account:sleep`, `account:sleepAllBackground`, `account:markRead`, `account:clearData` |
 | Groups | `group:add`, `group:rename`, `group:toggle`, `group:move`, `group:delete` |
 | Settings | `settings:update` |
 | Tabs | `tab:select`, `tab:open`, `tab:close`, `tab:reopen`, `tab:navigate`, `tab:back`, `tab:forward`, `tab:reload`, `tab:stop`, `tab:home` |
@@ -207,19 +219,18 @@ UI → main process on one channel (`ze:command`); every payload is validated by
 | Prompts | `prompt:respond`, `permissions:revoke` |
 | Downloads | `download:open`, `download:showInFolder`, `download:cancel`, `download:clear` |
 | Backup | `backup:export`, `backup:chooseImport`, `backup:applyImport` |
-| Other | `adblock:update`, `app:openDataFolder` |
+| Other | `adblock:update`, `app:openDataFolder`, `performance:memory` |
 | Windows notifications | `notifications:enableWindows`, `notifications:disableWindows` |
 | Manual updates | `updates:check`, `updates:install`, `updates:openRelease` |
 
 Main process → UI: `ze:state` (`AppState`: revisions, configuration when it changed, accounts'
 runtime sessions and tabs, downloads, prompts, remembered permissions, find, zoom, full screen,
-adblock status, app info, notification registration and update state), `ze:intent` (`ShortcutIntent`) and `ze:notice` (a short message).
+adblock status, app info, notification registration and update state), `ze:intent` (`ShortcutIntent`),
+`ze:notice` (a short message) and `ze:snapshot` (a still picture of the page under an overlay).
 Replies have the form `{ ok: true, value }` or `{ ok: false, message }`.
 
-**Adding a command:** add its schema to `commandSchemas` (and a result type if it returns data),
-add the handler in `src/bootstrap/main.ts` (TypeScript requires one for every command), call it
-from the renderer, and test it — unit tests for service logic, an end-to-end test when behaviour
-crosses the boundary, a security test when it accepts paths or addresses.
+**Adding a command** (and every other kind of extension): see
+[docs/development/EXTENDING.md](docs/development/EXTENDING.md).
 
 ### Ports — [`src/modules/workspace/ports.ts`](src/modules/workspace/ports.ts)
 
@@ -249,7 +260,8 @@ Electron fuses and cookie encryption. Details, privacy and vulnerability reporti
 
 `npm run package` bundles everything with electron-vite, builds an unpacked Windows app with
 electron-builder (asar, fuses, no `node_modules`) and assembles the portable folder
-`release\verified\ZE Browser\` (`app\`, `Start.bat`, `Update.bat`, `README.txt`, `VERSION.txt`) plus a ZIP,
+`release\verified\ZE Browser\` (`app\` with `LICENSE.txt` and generated `THIRD-PARTY-NOTICES.txt`,
+`Start.bat`, `Update.bat`, `README.txt`, `VERSION.txt`) plus a ZIP,
 versioned manifest and SHA256SUMS. Temporary builder output never deletes `dist` or unrelated release files.
 `Build-Portable.bat` does all of this from a clean checkout. `Update.bat` replaces `app\` from a
 newer ZIP and keeps `data\`. Builds are unsigned. See
@@ -275,8 +287,8 @@ commit; CI runs them on Windows. See [docs/testing/README.md](docs/testing/READM
 | Storage | SQLite via `node:sqlite`, Drizzle schema and migrations, own transactional runner (replaces the JSON-file plan) | [0004](docs/decisions/0004-sqlite-with-node-sqlite-and-drizzle.md) |
 | Data folder | Portable layout, single instance per data folder, separate development and test data, cookie encryption | [0005](docs/decisions/0005-portable-data-layout.md) |
 | Ad blocking | One global switch; Ghostery core engine, network requests only, lists cached weekly | [0006](docs/decisions/0006-global-adblock-ghostery-engine.md) |
-| Native views | Pages hidden under menus and dialogs, native tooltips, bars that shrink the page area, frameless window with Windows caption buttons | [0007](docs/decisions/0007-native-views-above-ui.md) |
-| User agent | Default Electron user agent, no identity masking — pending owner review ([#64]) | [0008](docs/decisions/0008-default-user-agent.md) |
+| Native views | Pages hidden (with a still picture) under menus and dialogs, native tooltips, bars that shrink the page area, frameless window with Windows caption buttons | [0007](docs/decisions/0007-native-views-above-ui.md) |
+| User agent | Default Electron user agent, no identity masking | [0008](docs/decisions/0008-default-user-agent.md) |
 | Tooling | TypeScript 6, ESLint + typescript-eslint, Prettier, dependency-cruiser | [0009](docs/decisions/0009-typescript-and-linting.md) |
 | Tests | Real app, local test site, synthetic data; suites from unit tests to the portable smoke test | [0010](docs/decisions/0010-test-strategy.md) |
 | Packaging | electron-builder "dir" + own portable folder + ZIP + `Update.bat`; unsigned; fuses | [0011](docs/decisions/0011-portable-packaging.md) |
@@ -284,20 +296,19 @@ commit; CI runs them on Windows. See [docs/testing/README.md](docs/testing/READM
 | Sleeping | Close the account's pages and keep its session; automatic after idle time with protections; never the active account | [Main data flows](#main-data-flows) |
 | Unread counts | Parsed from page titles ("(3) …", "[3] …"); no site-specific code | `src/modules/notifications/unread.ts` |
 | Specifications | OpenSpec: current behaviour in `openspec/specs/`, changes in `openspec/changes/` | [AGENTS.md](AGENTS.md) |
+| Licence | MIT; third-party notices generated from the bundles into `app\` | [0013](docs/decisions/0013-mit-licence-and-third-party-notices.md) |
 
 ## Open proposals and future work
 
-| Topic | Today | Direction | Issue |
-|---|---|---|---|
-| Websites refusing embedded browsers | Default user agent | Owner decision | [#64] |
-| Blank page area under menus | Page hidden | Show a frozen picture of the page | [#65] |
-| Mock mode in the desktop bundle | Included, inactive | Load it only in the browser build | [#66] |
-| Screen sharing | Refused | Window or screen picker | [#67] |
-| Clearing one account's data | Not available | Clear cache and cookies per account | [#50] |
-| Performance | Measured with 30 synthetic accounts ([docs/benchmarks](docs/benchmarks/)) | Track over time | [#45] |
-| Cosmetic ad filtering | Network requests only | Only if it can be done safely for many sessions | — |
-| User-chosen data folder | Next to `app\` | Only if needed | — |
-| Licence | Not chosen | Owner decision | [#3] |
+No proposal is open at v1.0. Ideas that were considered and set aside, to be reopened only with a
+new issue and a demonstrated need:
+
+| Topic | Today | Possible direction |
+|---|---|---|
+| Cosmetic ad filtering | Network requests only | Only if it can be done safely for many sessions |
+| User-chosen data folder | Next to `app\` (or `--data-dir`) | Only if needed |
+| Sign-in providers refusing embedded browsers | Honest default user agent ([0008](docs/decisions/0008-default-user-agent.md)) | Per-website exception only with owner approval |
+| Performance | Measured with 30 synthetic accounts ([docs/benchmarks](docs/benchmarks/)) | Re-measure after Electron upgrades |
 
 ## Where to find things
 
@@ -306,7 +317,9 @@ commit; CI runs them on Windows. See [docs/testing/README.md](docs/testing/READM
 | Domain model and rules (accounts, ordering, identity, sites, settings, backup format, addresses) | `src/core/domain/` |
 | UI ↔ main contract and channel names | `src/core/ipc/contract.ts`, `src/core/ipc/channels.ts` |
 | Keyboard shortcuts | `src/core/shortcuts.ts`; UI side: `src/renderer/app/intents.ts` |
-| Workspace logic (accounts, groups, tabs, lazy loading, sleeping, unread, import) | `src/modules/workspace/workspace-service.ts`, `ports.ts` |
+| Workspace logic (accounts, groups, tabs, lazy loading, sleeping, unread, import, clearing data) | `src/modules/workspace/workspace-service.ts`, `ports.ts` |
+| Memory per account | `src/modules/performance/memory-usage.ts` |
+| Popup bounds, camera/microphone rules | `src/core/domain/popup-bounds.ts`, `src/core/domain/media-permissions.ts` |
 | Sleep rules · unread parsing | `src/modules/sleep/sleep-policy.ts` · `src/modules/notifications/unread.ts` |
 | Pages, tabs, popups, navigation guard, find, zoom, crash state | `src/infrastructure/browser/view-engine.ts` |
 | Account sessions, permissions, downloads, favicons, login-data deletion | `src/infrastructure/browser/` |
@@ -321,7 +334,8 @@ commit; CI runs them on Windows. See [docs/testing/README.md](docs/testing/READM
 | Update source and orchestration | `src/infrastructure/updates/`, `src/core/domain/releases.ts`, `resources/portable/tools/update.ps1` |
 | UI: shell, features, components, stores, desktop/mock switch, mock data | `src/renderer/app/`, `features/`, `components/ui/`, `state/`, `platform/`, `mocks/` |
 | Tests, test site, historical fixtures | `tests/` ([docs/testing](docs/testing/README.md)) |
-| Build and packaging | `electron.vite.config.ts`, `vite.shared.ts`, `electron-builder.yml`, `scripts/`, `resources/portable/` |
+| Build and packaging | `electron.vite.config.ts`, `vite.shared.ts`, `electron-builder.yml`, `scripts/` (incl. `third-party-notices.mjs`, `check-desktop-bundle.mjs`), `resources/portable/` |
+| How to extend the app | [docs/development/EXTENDING.md](docs/development/EXTENDING.md) |
 | Lint and boundaries | `eslint.config.js`, `.dependency-cruiser.cjs` |
 | Continuous integration | `.github/workflows/ci.yml` |
 | Specifications of current behaviour | `openspec/specs/` |
@@ -344,13 +358,7 @@ Project modules (field in the GitHub Project) and where their code lives:
 | Engineering | Configuration files, `tests/`, `.github/workflows/` |
 | Documentation | `*.md`, `docs/` |
 
-[#3]: https://github.com/ppaz0cush/ZEBrowser/issues/3
 [#32]: https://github.com/ppaz0cush/ZEBrowser/issues/32
 [#37]: https://github.com/ppaz0cush/ZEBrowser/issues/37
 [#45]: https://github.com/ppaz0cush/ZEBrowser/issues/45
-[#50]: https://github.com/ppaz0cush/ZEBrowser/issues/50
 [#61]: https://github.com/ppaz0cush/ZEBrowser/issues/61
-[#64]: https://github.com/ppaz0cush/ZEBrowser/issues/64
-[#65]: https://github.com/ppaz0cush/ZEBrowser/issues/65
-[#66]: https://github.com/ppaz0cush/ZEBrowser/issues/66
-[#67]: https://github.com/ppaz0cush/ZEBrowser/issues/67

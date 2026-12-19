@@ -37,7 +37,7 @@ would be hidden behind the page.
 | Off-screen rendering of pages into the UI | High CPU and latency; input handling becomes complex. |
 | `<webview>` in the DOM (normal layering) | Discouraged by Electron ([0001](0001-electron-views-and-account-partitions.md)). |
 | A separate transparent window for menus | Focus, z-order and flicker problems; much more code. |
-| Screenshot of the page behind menus | Looks calmer, but costs a capture per menu; proposed as an improvement ([#65]). |
+| Screenshot of the page behind menus | Adopted as an addition in v1.0 ([#65]): see below. |
 
 ## Consequences
 
@@ -48,7 +48,9 @@ would be hidden behind the page.
 
 **Negative**
 
-- The page area is blank while a menu or dialog is open ([#65]).
+- While a menu or dialog is open the live page is hidden. Since v1.0 ([#65]) the main process first
+  captures the page (at most 250 ms) and the UI shows that still picture in its place; the full
+  settings page needs none. A capture for an overlay that already closed is discarded.
 - Native tooltips look different from the app's styled tooltips and use Windows' delay.
 - New overlay components must render through a detectable portal (Radix role) or call `useOverlay()`;
   otherwise they will be hidden behind the page.
@@ -56,7 +58,7 @@ would be hidden behind the page.
 ## Revisit when
 
 - Electron supports drawing HTML above native views.
-- Users find the blank area disturbing ([#65]).
+- The still picture turns out too slow on very large screens.
 
 [#22]: https://github.com/ppaz0cush/ZEBrowser/issues/22
 [#23]: https://github.com/ppaz0cush/ZEBrowser/issues/23

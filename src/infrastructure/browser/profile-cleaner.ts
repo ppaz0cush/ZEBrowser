@@ -1,6 +1,7 @@
 import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { ID_PATTERN } from '@core/domain/backup'
+import type { ClearDataScope } from '@core/domain/types'
 import type { PendingDeletions } from '../persistence/stores'
 import type { Logger } from '../platform/logger'
 import type { AccountSessions } from './account-sessions'
@@ -31,6 +32,24 @@ export class ProfileCleaner {
       } else if (this.removeFolder(accountId)) this.deps.pending.remove(accountId)
       else this.deps.log.warn(`login data of a deleted account is still locked; retrying at next start (${accountId})`)
     }
+  }
+
+  /**
+   * Clears website data of an existing account. Its session folder stays; 'everything' signs it
+   * out of all websites (cookies, storage, service workers, caches), 'cache' keeps its logins.
+   * Remembered website permissions and zoom levels are application settings and are kept.
+   */
+  async clearSiteData(accountId: string, scope: ClearDataScope): Promise<void> {
+    if (!ID_PATTERN.test(accountId)) throw new Error('Unexpected account id.')
+    const ses = this.deps.sessions.get(accountId)
+    if (scope === 'everything') {
+      await ses.clearStorageData()
+      await ses.clearAuthCache()
+    }
+    await ses.clearCache()
+    await ses.clearCodeCaches({})
+    if (scope === 'everything') await ses.cookies.flushStore()
+    this.deps.log.info(`cleared website data of an account (${scope})`)
   }
 
   deleteAccountData(accountId: string): void {

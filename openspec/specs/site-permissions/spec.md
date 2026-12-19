@@ -68,3 +68,29 @@ Failures SHALL be reported without recording notification bodies or website cred
 #### Scenario: Permission revoked
 - **WHEN** a previously allowed website tries to notify after its permission is revoked
 - **THEN** no desktop notification is shown
+
+### Requirement: Camera and microphone are separate permissions
+The system SHALL ask for, remember and revoke camera and microphone separately for each account
+and website. A request SHALL be allowed from a remembered answer only if every requested device was
+allowed, and SHALL be denied if any requested device was denied; otherwise the user is asked.
+
+#### Scenario: Microphone allowed
+- **WHEN** the user allowed the microphone for a website and the website later asks for the camera
+- **THEN** the user is asked again and the camera is not allowed automatically
+
+#### Scenario: Remembered per device
+- **WHEN** the microphone was allowed and the camera blocked with "Remember"
+- **THEN** later microphone requests are allowed and camera requests are denied without asking
+
+### Requirement: Screen capture is refused
+The system SHALL refuse every request of a website to capture the screen, a window or a tab —
+through `getDisplayMedia()` or legacy `getUserMedia` desktop capture — without asking and without
+showing anything that could be mistaken for consent.
+
+#### Scenario: getDisplayMedia
+- **WHEN** a website calls `getDisplayMedia()`
+- **THEN** the request fails and nothing is captured
+
+#### Scenario: Legacy desktop capture
+- **WHEN** a website calls `getUserMedia` with `chromeMediaSource: 'desktop'` constraints
+- **THEN** the request fails and nothing is captured

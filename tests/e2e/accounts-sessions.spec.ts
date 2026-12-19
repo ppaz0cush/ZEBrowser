@@ -121,6 +121,39 @@ test('deleting an account removes its login data but keeps other accounts', asyn
   expect(await ze.identity(await ze.page('acct=A'))).toEqual(['Alice', 'Alice', 'Alice'])
 })
 
+test('clearing one account’s website data: the cache keeps the login, everything signs out only that account', async ({ ze }) => {
+  await ze.addAccount('Account A', '/account?acct=A')
+  await ze.signIn(await ze.page('acct=A'), 'Alice')
+  await ze.addAccount('Account B', '/account?acct=B')
+  await ze.signIn(await ze.page('acct=B'), 'Bob')
+  await ze.selectAccount('Account A')
+
+  const clear = async (button: 'clear-cache' | 'clear-everything') => {
+    await ze.accountRow('Account A').click({ button: 'right' })
+    await ze.ui.getByRole('menuitem', { name: 'Clear website data…' }).click()
+    await ze.ui.getByTestId(button).click()
+    await expect(ze.ui.getByTestId('clear-data-dialog')).toHaveCount(0)
+  }
+
+  await clear('clear-cache')
+  await ze.ui.getByRole('button', { name: 'Reload' }).click()
+  await expect.poll(() => ze.identity(ze.webPages().find((page) => page.url().includes('acct=A'))!)).toEqual(['Alice', 'Alice', 'Alice'])
+
+  // Its open page reloads by itself and shows the signed-out state.
+  await clear('clear-everything')
+  await expect.poll(() => ze.identity(ze.webPages().find((page) => page.url().includes('acct=A'))!)).toEqual(['-', '-', '-'])
+  await expect(ze.accountRow('Account A')).toBeVisible()
+
+  await ze.selectAccount('Account B')
+  expect(await ze.identity(await ze.page('acct=B'))).toEqual(['Bob', 'Bob', 'Bob'])
+
+  await ze.restart()
+  await ze.selectAccount('Account A')
+  expect(await ze.identity(await ze.page('acct=A'))).toEqual(['-', '-', '-'])
+  await ze.selectAccount('Account B')
+  expect(await ze.identity(await ze.page('acct=B'))).toEqual(['Bob', 'Bob', 'Bob'])
+})
+
 test('tabs: open, switch, close and reopen; address bar navigation and errors', async ({ ze, site }) => {
   await ze.addAccount('Account A', '/account?acct=A')
   await ze.page('acct=A')

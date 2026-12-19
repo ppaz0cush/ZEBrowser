@@ -11,7 +11,9 @@ gives short instructions; you are responsible for retrieving all context describ
    references and generic briefs).
 3. Read [REQUIREMENTS.md](REQUIREMENTS.md) in full — mandatory product-wide requirements.
 4. Read the architecture overview [ARCHITECTURE.md](ARCHITECTURE.md) (layers, contracts, where
-   things are) and skim the relevant [decision records](docs/decisions/).
+   things are), the [long-term engineering principles](#13-long-term-engineering-principles) and,
+   before adding anything, the [extension guide](docs/development/EXTENDING.md); skim the relevant
+   [decision records](docs/decisions/).
 5. Review the Definition of Done (section 10).
 6. Read [docs/development/HANDOFF.md](docs/development/HANDOFF.md) and inspect unfinished work:
    `git status`, `git log --oneline -15`, open branches/PRs, project items *In Progress*, progress
@@ -36,6 +38,7 @@ memory of previous conversations — everything needed is in the repository and 
 | Dependencies | Native issue relationships: **blocked by** / **blocking**, sub-issues |
 | Detailed engineering specs and task lists | OpenSpec: `openspec/changes/<change>/` (proposal, design, tasks, spec deltas) |
 | Permanent requirements and decisions | Repository Markdown (this file, PRODUCT, REQUIREMENTS, ARCHITECTURE, CHANGELOG) |
+| Owner-facing information and user guide | GitHub Wiki page **ZE Browser** — the only page the owner reads (see section 14) |
 | Implementation history | Commits and pull requests that reference issues (`Fixes #12` only when the owner has accepted; otherwise `Refs #12`) |
 
 Do not introduce another task system or a parallel backlog.
@@ -86,7 +89,8 @@ Bugs and Regression, Roadmap (by milestone), Verification, Released Features, Al
 9. Implement exactly the approved scope. Never silently expand scope; propose extras as new
    issues (Status Idea or Backlog).
 10. Run the relevant automated tests (and lint/type-check/build).
-11. Update affected documentation (README, ARCHITECTURE, CHANGELOG `[Unreleased]`, user docs).
+11. Update affected documentation (ARCHITECTURE, CHANGELOG `[Unreleased]`, specs, and the wiki page
+    when users would notice the change — section 14).
 12. Record verification evidence and limitations in an issue comment (tests run, screenshots, known gaps).
 13. Keep the project accurate: Status, Verification Status, OpenSpec Reference, linked PR.
 14. If interrupted, leave a progress note comment: done so far, next step, open questions,
@@ -197,12 +201,80 @@ feature. A test that has not been run has not passed.
 
 ## 12. Branches, commits and releases
 
-- Work on `develop` or a feature branch; never push to `main` without owner review (pull request).
-- Small commits referencing issues (`Refs #12`); include the Co-authored-by trailer of the agent if any.
+- Work on `develop` or a feature branch; `main` changes only through a pull request with passing CI.
+  Merge it yourself only when the owner's instruction covers it (for example "complete and release
+  vX", or an explicit merge permission); otherwise leave the pull request for the owner. Prefer a
+  merge commit so `develop` stays an ancestor of `main`.
+- Small commits referencing issues (`Refs #12`, or `Fixes #12` once accepted); include the
+  Co-authored-by trailer of the agent if any.
 - Keep [docs/development/HANDOFF.md](docs/development/HANDOFF.md) current at checkpoints.
-- Never mark anything accepted, done or released on the owner's behalf.
+- Never mark anything accepted, done or released on the owner's behalf unless the owner delegated
+  that decision explicitly; record the delegation in the issue.
 - Packaging generates `release/verified/`; never delete the entire `release` or `dist` roots.
   A used target's data or unknown files must stop replacement. Keep real user profiles separate
   from the disposable portable fixtures.
-- Follow [docs/releases/README.md](docs/releases/README.md); publish/tag only owner-approved
-  source. Preparing release tooling does not approve a merge or publication.
+- Follow [docs/releases/README.md](docs/releases/README.md); publish/tag only approved source from
+  `main`. Preparing release tooling does not approve a merge or publication.
+
+## 13. Long-term engineering principles
+
+Owner instruction (2026-12-19). ZE Browser evolves incrementally over many years and many
+generations of AI agents. Each principle names the mechanism that enforces it — use the mechanism,
+do not work around it.
+
+### Architectural stability
+- Preserve the existing architecture unless a demonstrated problem justifies a change.
+- Prefer incremental improvements over large rewrites; never rewrite working functionality only
+  because another implementation is possible.
+- Avoid unrelated refactoring during feature development.
+- Major architectural changes need owner approval and a decision record (`docs/decisions/`).
+
+### Modularity and extensibility
+- Follow SOLID, KISS and YAGNI; keep high cohesion, low coupling and explicit responsibilities.
+- Communicate through documented public contracts: UI ↔ main only through
+  `src/core/ipc/contract.ts`; application logic ↔ platform only through ports
+  (`src/modules/workspace/ports.ts`).
+- No circular dependencies and no layer violations: enforced by `.dependency-cruiser.cjs` in
+  `npm run lint` (fails CI).
+- Isolate infrastructure and external dependencies in `src/infrastructure`; keep `core` and
+  `modules` free of Electron, Node.js and React.
+- Avoid abstractions for hypothetical features. (Optional features do not need to be switchable or
+  removable — owner decision of 2026-12-19.)
+- How to add a feature in the right place: [docs/development/EXTENDING.md](docs/development/EXTENDING.md).
+
+### Feature development
+- Investigate existing functionality, affected modules and behavioural dependencies first.
+- Reuse existing capabilities; minimise changes outside the feature's responsibility.
+- Preserve existing behaviour unless the change is explicit (OpenSpec delta).
+- Add regression tests for the affected functionality (unit for rules, end-to-end for behaviour
+  across the boundary, security tests for anything that accepts input from websites or files).
+
+### Data compatibility
+- Preserve user data across upgrades: migrations only through `schema.ts` + `npm run db:generate`;
+  never edit a released migration; add a historical fixture for every released schema.
+- Keep backups from every released version importable (`tests/fixtures/backups`).
+- Never silently discard user data; ask, keep a copy, or refuse (see
+  [docs/architecture/persistence.md](docs/architecture/persistence.md)).
+
+### AI independence
+- Keep all knowledge in version-controlled documentation (this file, specs, decision records,
+  handoff); never rely on memory of previous conversations.
+- Depend on no specific AI provider (`CLAUDE.md`, `.github/copilot-instructions.md` only point here).
+- Keep decisions and their rationale discoverable (decision records, OpenSpec proposals, issues).
+- Keep builds reproducible (lockfile, `npm run setup`) and verification automated
+  (`npm run verify`, `npm run verify:release`, CI on Windows).
+
+## 14. The owner's wiki page
+
+The owner reads only the wiki page **ZE Browser**
+(<https://github.com/ppaz0cush/ZEBrowser/wiki/ZE-Browser>): what the product is, how to download,
+use, update and troubleshoot it, and its current status. Repository Markdown is for agents and
+contributors.
+
+- The wiki is a separate Git repository: `git clone https://github.com/ppaz0cush/ZEBrowser.wiki.git`;
+  edit `ZE-Browser.md` (keep `Home.md` pointing to it) and push to `master`.
+- Update it in the same piece of work whenever users would notice a change (new feature, changed
+  setting, new release, known problem). Plain language, no code, no personal data, synthetic
+  screenshots only.
+- Keep its *Status and releases* section in sync with GitHub Releases and the project board.
+

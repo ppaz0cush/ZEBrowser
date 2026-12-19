@@ -22,6 +22,7 @@ import { cn } from '@/lib/utils'
 import { setSidebarWidth, setTheme, useSidebarWidth, useTheme } from '@/state/preferences-store'
 import { isDesktop } from '@/platform/bridge'
 import { AdblockStatusRows, DesktopAboutRows, WindowsNotificationRow } from './DesktopSections'
+import { MemoryUsageRows } from './MemoryUsageRows'
 import { useAvatarTexts, useGroupedAccounts } from '@/state/selectors'
 import { useUi } from '@/state/ui-store'
 import { useWorkspace } from '@/state/workspace-store'
@@ -141,6 +142,7 @@ export function PerformanceSection() {
           </Button>
         </SettingRow>
       </SettingGroup>
+      {isDesktop && <MemoryUsageRows />}
       <SettingGroup title="Never sleep (exceptions)">
         {accounts.map((account) => (
           <SettingRow

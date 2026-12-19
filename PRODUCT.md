@@ -33,11 +33,13 @@ code is public, but the product is designed for personal use, not for teams or e
 
 **In scope:** account management, isolated sessions, sidebar, per-account tabs, standard
 browser navigation and web features (login popups, downloads, uploads, permissions,
-notifications, find, zoom, fullscreen), sleeping accounts, global ad blocking, backup and
-restore, portable distribution, manual update check.
+notifications, find, zoom, fullscreen), sleeping accounts and memory
+use per account, clearing one account's website data, global ad blocking, backup and restore,
+portable distribution, manual update check.
 
 **Out of scope:** sync or any cloud service, application accounts/registration, telemetry,
-password manager, remote backend, browser extensions store, split view, translation,
+password manager, remote backend, browser extensions store, split view, translation, screen sharing
+(until Electron can restrict legacy desktop capture),
 workspaces that hide accounts, per-tab or per-site ad-block rules, enterprise/team features.
 
 ## Owner decisions
@@ -52,8 +54,12 @@ workspaces that hide accounts, per-tab or per-site ad-block rules, enterprise/te
 | 2026-12-19 | Updates: manual "Check for updates" button only (GitHub Releases); the app never contacts the internet by itself for updates |
 | 2026-12-19 | Prototype code is published later in an owner-defined repository structure |
 | 2026-12-19 | Repository structure defined by the owner (src/core, modules, infrastructure, renderer, preload, bootstrap; tests by kind) — implemented |
+| 2026-12-19 | Draft PR #69 reviewed and merged into `main` by the owner |
+| 2026-12-19 | **Delegation:** complete the product, publish releases, close all issues; the agent may merge to `main` and decide open product questions. The owner reads only the wiki page *ZE Browser*; repository Markdown serves AI agents |
+| 2026-12-19 | Long-term engineering principles adopted (AGENTS.md § 13); optional features do **not** need to be switchable or removable |
+| 2026-12-19 | Decided under the delegation: licence MIT (#3); honest default user agent (#64); idea #46 (memory per account) included in v1.0; idea #67 (screen sharing) withdrawn after the code review — Electron 45 cannot stop websites from bypassing a picker, so screen capture stays refused |
 
-### Assumptions made autonomously (overnight build, 2026-12-19) — please review
+### Assumptions made autonomously (overnight build, 2026-12-19) — accepted under the delegation
 
 | Topic | Assumption | Revisit |
 |---|---|---|
@@ -80,9 +86,8 @@ branding are copied, and the project does not depend on them.
 
 ## Status
 
-- **v0.1 Interactive UI Prototype** — its UI is now the desktop app's UI (still available as
-  "mock mode" for UI review: `npm run dev:ui`); awaiting the owner's acceptance (#1).
-- **v0.2 Core Multi-Account Browser** — implemented on branch `develop` and verified by automated
-  tests (plus many v0.3–v0.5 items); awaiting the owner's review. Not released yet.
-- Progress and remaining work: [GitHub Project](https://github.com/users/ppaz0cush/projects/2) and
-  [docs/development/HANDOFF.md](docs/development/HANDOFF.md).
+- **v1.0.0 — Stable personal release** (2026-12-19): all milestones v0.1–v1.0 complete; download
+  from [GitHub Releases](https://github.com/ppaz0cush/ZEBrowser/releases). The owner's overview and
+  user guide: the wiki page [ZE Browser](https://github.com/ppaz0cush/ZEBrowser/wiki/ZE-Browser).
+- New ideas and bugs: GitHub Issues → [GitHub Project](https://github.com/users/ppaz0cush/projects/2);
+  engineering state: [docs/development/HANDOFF.md](docs/development/HANDOFF.md).

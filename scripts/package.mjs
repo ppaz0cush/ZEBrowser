@@ -8,7 +8,9 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { releaseFileNames } from '../src/core/domain/releases.ts'
 import { verifyReleaseArtifacts, writeReleaseArtifacts } from './release-artifacts.mjs'
+import { assertDesktopBundleHasNoMockCode } from './check-desktop-bundle.mjs'
 import { assertPackageTarget } from './package-target.mjs'
+import { writeThirdPartyNotices } from './third-party-notices.mjs'
 
 const NAME = 'ZE Browser'
 const version = JSON.parse(readFileSync('package.json', 'utf8')).version
@@ -30,6 +32,7 @@ mkdirSync(output, { recursive: true })
 const staging = mkdtempSync(join(tmpdir(), 'ze-package-'))
 try {
   run(process.execPath, [npm, 'exec', '--offline', '--', 'electron-vite', 'build'])
+  assertDesktopBundleHasNoMockCode()
   run(process.execPath, [
     npm,
     'exec',
@@ -49,6 +52,10 @@ try {
   const assembled = join(staging, NAME)
   mkdirSync(assembled)
   cpSync(unpacked, join(assembled, 'app'), { recursive: true })
+  // Licences travel with the program files (app\ is replaced as a whole by updates).
+  cpSync('LICENSE', join(assembled, 'app', 'LICENSE.txt'))
+  const listed = writeThirdPartyNotices(join(assembled, 'app', 'THIRD-PARTY-NOTICES.txt'))
+  console.log(`Third-party notices: ${listed} bundled packages`)
   cpSync(join('resources', 'portable'), assembled, { recursive: true })
   writeFileSync(join(assembled, 'VERSION.txt'), `${version}\n`)
 

@@ -17,6 +17,9 @@ export const useOverlays = create<OverlayState>()(() => ({ count: 0, portal: fal
 
 export const selectCovered = (state: OverlayState) => state.count > 0 || state.portal
 
+/** Only menus and dialogs cover the page: a still picture of it can stay visible around them. */
+export const selectPartlyCovered = (state: OverlayState) => state.count === 0 && state.portal
+
 /** Registers a component that covers the page area while it is mounted. */
 export function useOverlay(active = true): void {
   useEffect(() => {

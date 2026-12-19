@@ -6,6 +6,7 @@ import { originOf } from '@core/domain/navigation'
 import { IPC_CHANNELS } from '@core/ipc/channels'
 import type { AppInfo, Notice } from '@core/ipc/contract'
 import { needsUiFocus, type ShortcutIntent } from '@core/shortcuts'
+import { memoryUsage } from '@modules/performance/memory-usage'
 import { WorkspaceError, WorkspaceService } from '@modules/workspace/workspace-service'
 import { AdblockService } from '@infra/adblock/adblock-service'
 import { BackupService } from '@infra/backup/backup-service'
@@ -89,14 +90,25 @@ function preparePaths(): DataPaths | null {
 }
 
 registerAppScheme()
+// The packaged app never exposes a debugging interface (automated tests of the real portable
+// build set ZE_TEST=1 to connect to the UI).
+const REMOTE_DEBUGGING = ['remote-debugging-port', 'remote-debugging-pipe', 'remote-debugging-address']
+const debuggingRefused = app.isPackaged && !TEST_MODE && REMOTE_DEBUGGING.some((name) => app.commandLine.hasSwitch(name))
+if (debuggingRefused) {
+  for (const name of REMOTE_DEBUGGING) app.commandLine.removeSwitch(name)
+  dialog.showErrorBox('ZE Browser', 'ZE Browser does not start with remote debugging enabled.')
+  app.exit(1)
+}
 if (TEST_MODE) {
   app.commandLine.appendSwitch('disable-renderer-backgrounding')
   app.commandLine.appendSwitch('disable-background-timer-throttling')
   app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
   app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+  // Synthetic camera and microphone, so permission tests need no real devices.
+  app.commandLine.appendSwitch('use-fake-device-for-media-stream')
 }
 
-const paths = preparePaths()
+const paths = debuggingRefused ? null : preparePaths()
 if (paths) {
   // The lock lives in the data folder: two copies of the portable app in different folders run
   // independently, but the same data folder is never opened twice.
@@ -108,6 +120,12 @@ async function start(paths: DataPaths): Promise<void> {
   const log = createLogger(paths.logs, { console: !app.isPackaged })
   log.info(`ZE Browser ${app.getVersion()} starting (${paths.profile} data folder, Electron ${process.versions.electron})`)
   app.on('web-contents-created', (_event, contents) => contents.on('will-attach-webview', (event) => event.preventDefault()))
+  // Never hand a Windows client certificate to websites: it would identify the person and link
+  // separate accounts. Requests continue without a certificate.
+  app.on('select-client-certificate', (event, _contents, _url, _list, callback) => {
+    event.preventDefault()
+    callback()
+  })
   await app.whenReady()
   Menu.setApplicationMenu(null)
   // The UI (default session) needs no website permissions except writing to the clipboard.
@@ -208,6 +226,7 @@ async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void
       permissions.forgetAccount(accountId)
       cleaner.deleteAccountData(accountId)
     },
+    clearAccountData: (accountId, scope) => cleaner.clearSiteData(accountId, scope),
     isDownloading: (accountId) => downloads.isDownloading(accountId),
     isCapturing: (accountId) => permissions.isCapturing(accountId),
     pageReset: (id) => permissions.pageReset(id),
@@ -221,6 +240,9 @@ async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void
       }),
     onIntent: sendIntent,
     onChange: changed,
+    onSnapshot: (snapshot) => {
+      if (!ui.isDestroyed()) ui.send(IPC_CHANNELS.snapshot, snapshot)
+    },
   })
 
   const service = new WorkspaceService({
@@ -353,6 +375,7 @@ async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void
     'account:sleep': ({ accountId }) => service.sleepAccount(accountId),
     'account:sleepAllBackground': () => service.sleepAllBackground(),
     'account:markRead': ({ accountId }) => service.markRead(accountId),
+    'account:clearData': ({ accountId, scope }) => service.clearAccountData(accountId, scope),
     'group:add': ({ name }) => ({ groupId: service.addGroup(name) }),
     'group:rename': ({ groupId, name }) => service.renameGroup(groupId, name),
     'group:toggle': ({ groupId }) => service.toggleGroup(groupId),
@@ -369,7 +392,7 @@ async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void
     'tab:reload': ({ accountId, tabId }) => service.reload(accountId, tabId),
     'tab:stop': ({ accountId, tabId }) => service.stop(accountId, tabId),
     'tab:home': ({ accountId, tabId }) => service.goHome(accountId, tabId),
-    'view:layout': ({ bounds, overlay }) => engine.setLayout(bounds, overlay),
+    'view:layout': ({ bounds, overlay, snapshot }) => engine.setLayout(bounds, overlay, snapshot),
     'view:focusPage': () => engine.focusShownPage(),
     'find:query': ({ text, forward, findNext }) => engine.findInPage(text, forward, findNext),
     'find:stop': () => engine.stopFind(),
@@ -391,6 +414,11 @@ async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void
     'backup:chooseImport': () => backups.chooseImport(),
     'backup:applyImport': ({ token }) => backups.applyImport(token),
     'adblock:update': () => adblock.update(),
+    'performance:memory': () =>
+      memoryUsage(
+        app.getAppMetrics().map((metric) => ({ pid: metric.pid, kilobytes: metric.memory.privateBytes ?? metric.memory.workingSetSize })),
+        engine.accountProcesses(),
+      ),
     'app:openDataFolder': async () => {
       await shell.openPath(paths.root)
     },

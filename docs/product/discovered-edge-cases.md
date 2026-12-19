@@ -25,7 +25,7 @@ with known gaps or without automated evidence; *Open* — not handled yet.
 | Desktop notifications of an unregistered portable app | Optional Windows shortcut setup in Settings; account-labelled notifications route clicks to the account/tab, including wake. Windows settings can still suppress banners. | Handled with OS limits | native E2E, hardened portable test; [#37] |
 | A website was allowed to notify, then the account is set to *Badge only* / *Off* or the app-wide switch is turned off | The permission check denies notifications from then on (the website sees `denied`); it is not asked again while pop-ups are off. | Handled | e2e; [#37] |
 | HTML full-screen video | The page fills the window and returns to normal on exit. | Handled | e2e `workspace-ui.spec.ts`; [#39] |
-| Screen-sharing requests | Refused (no picker yet). | Open | [#67] |
+| Screen-sharing requests | Refused: Electron 45 cannot restrict legacy desktop capture, so a picker could be bypassed. | Not planned | [#67] |
 | Websites that refuse embedded browsers (e.g. Google sign-in) | The default Electron user agent is kept; no identity masking. | Open (owner decision) | [#64], [decision 0008](../decisions/0008-default-user-agent.md) |
 
 ## Accounts, sessions and data

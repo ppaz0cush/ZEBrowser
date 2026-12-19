@@ -7,6 +7,7 @@ import type { ZeBridge } from '@core/ipc/contract'
 import { closePortable, copyPortable, disposePortable, preparePortableFixtures, shortPortableExecutable } from './portable-fixture'
 import { expect, ROOT, test } from './fixtures'
 import { NativePortable } from './native-portable'
+import { APP_VERSION, NEXT_VERSION } from './versions'
 
 let fixtures: Awaited<ReturnType<typeof preparePortableFixtures>>
 test.beforeAll(async () => {
@@ -77,14 +78,14 @@ test('a real portable update downloads, verifies, replaces only programs and res
     expect(await prepared).toEqual({ status: 'installing' })
     await expect.poll(() => originalProcess.exitCode, { timeout: 45_000 }).not.toBeNull()
     const log = join(portable.data, 'logs', 'main.log')
-    await expect.poll(() => readFileSync(log, 'utf8').includes('ZE Browser 0.2.0 starting'), { timeout: 60_000 }).toBe(true)
+    await expect.poll(() => readFileSync(log, 'utf8').includes(`ZE Browser ${NEXT_VERSION} starting`), { timeout: 60_000 }).toBe(true)
     await expect
       .poll(() => site.requests.slice(requestStart).some((request) => request.path.includes('acct=A') && request.user === 'Alice'), {
         timeout: 30_000,
       })
       .toBe(true)
     expect(readFileSync(join(portable.data, 'user-marker.txt'), 'utf8')).toBe('keep this personal-data fixture')
-    expect(readFileSync(join(portable.root, 'VERSION.txt'), 'utf8').trim()).toBe('0.2.0')
+    expect(readFileSync(join(portable.root, 'VERSION.txt'), 'utf8').trim()).toBe(NEXT_VERSION)
     expect(existsSync(join(portable.root, 'app.previous', 'ZE Browser.exe'))).toBe(true)
     expect(existsSync(join(portable.root, '.ze-update-journal'))).toBe(false)
     expect(server.calls.filter((call) => call.path.endsWith('/releases/latest'))).toHaveLength(1)
@@ -99,7 +100,7 @@ test('a real portable update downloads, verifies, replaces only programs and res
       await ze.ui.evaluate(() =>
         (window as typeof window & { ze: ZeBridge }).ze.invoke('state:get', {}).then((state) => state.app.version),
       ),
-    ).toBe('0.2.0')
+    ).toBe(NEXT_VERSION)
   } catch (error) {
     const files = [
       join(portable.data, 'updates', 'update.log'),
@@ -136,7 +137,7 @@ test('a corrupted portable download is refused before replacing programs or clos
     await ze.ui.getByRole('button', { name: 'Download and restart' }).click()
     await expect(ze.ui.getByTestId('settings-page')).toContainText('checksum or size is incorrect')
     expect(ze.process.exitCode).toBeNull()
-    expect(readFileSync(join(portable.root, 'VERSION.txt'), 'utf8').trim()).toBe('0.2.0-dev')
+    expect(readFileSync(join(portable.root, 'VERSION.txt'), 'utf8').trim()).toBe(APP_VERSION)
     expect(existsSync(join(portable.root, 'app.previous'))).toBe(false)
     await ze.ui.keyboard.press('Escape')
     await expect(ze.accountRow('Account A')).toBeVisible()

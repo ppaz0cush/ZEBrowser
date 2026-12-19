@@ -1,5 +1,15 @@
 import type { DeleteGroupMode } from '@core/domain/ordering'
-import type { Account, AccountId, AppSettings, GroupId, PageState, TabId, WorkspaceConfig, WorkspaceSnapshot } from '@core/domain/types'
+import type {
+  Account,
+  AccountId,
+  AppSettings,
+  ClearDataScope,
+  GroupId,
+  PageState,
+  TabId,
+  WorkspaceConfig,
+  WorkspaceSnapshot,
+} from '@core/domain/types'
 
 export type AccountDraft = Omit<Account, 'id' | 'siteId'>
 
@@ -37,6 +47,8 @@ export interface WorkspaceActions {
   sleepAccount: (accountId: AccountId) => void
   sleepAllBackground: () => void
   markRead: (accountId: AccountId) => void
+  /** Resolves true when the website data was cleared (errors are shown as a toast). */
+  clearAccountData: (accountId: AccountId, scope: ClearDataScope) => Promise<boolean>
 
   updateSettings: (patch: Partial<AppSettings>) => void
 

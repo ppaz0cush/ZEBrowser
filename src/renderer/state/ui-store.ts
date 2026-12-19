@@ -27,6 +27,7 @@ interface UiState {
   settingsSection: SettingsSection
   accountDialog: AccountDialog
   deleteAccountId: AccountId | null
+  clearDataAccountId: AccountId | null
   deleteGroupId: GroupId | null
   filterOpen: boolean
   /** Set by a settings form with unsaved changes; asked before leaving it. */
@@ -36,6 +37,7 @@ interface UiState {
   closeSettings: () => void
   setAccountDialog: (dialog: AccountDialog) => void
   setDeleteAccount: (accountId: AccountId | null) => void
+  setClearDataAccount: (accountId: AccountId | null) => void
   setDeleteGroup: (groupId: GroupId | null) => void
   setFilterOpen: (open: boolean) => void
   setUnsavedChanges: (dirty: boolean) => void
@@ -51,6 +53,7 @@ export const useUi = create<UiState>()((set) => ({
   settingsSection: 'general',
   accountDialog: null,
   deleteAccountId: null,
+  clearDataAccountId: null,
   deleteGroupId: null,
   filterOpen: false,
   hasUnsavedChanges: false,
@@ -59,6 +62,7 @@ export const useUi = create<UiState>()((set) => ({
   closeSettings: () => set({ settingsOpen: false, hasUnsavedChanges: false }),
   setAccountDialog: (accountDialog) => set({ accountDialog }),
   setDeleteAccount: (deleteAccountId) => set({ deleteAccountId }),
+  setClearDataAccount: (clearDataAccountId) => set({ clearDataAccountId }),
   setDeleteGroup: (deleteGroupId) => set({ deleteGroupId }),
   setFilterOpen: (filterOpen) => set({ filterOpen }),
   setUnsavedChanges: (hasUnsavedChanges) => set({ hasUnsavedChanges }),

@@ -1,6 +1,6 @@
 # 0008. Default Electron user agent, no identity masking
 
-- **Status:** Accepted — pending owner review ([#64])
+- **Status:** Accepted — decided 2026-12-19 under the owner's delegation to complete v1.0 ([#64] closed)
 - **Date:** 2026-12-19
 - **Related:** [#64]; REQUIREMENTS 17a
 
@@ -26,7 +26,7 @@ other identification, per site or globally.
 | Option | Why not (for now) |
 |---|---|
 | Standard Chrome user agent everywhere | Masks the browser identity; forbidden by REQUIREMENTS 17a. |
-| Chrome user agent only for selected sign-in domains, as an opt-in setting | Still masking; needs an owner decision ([#64]). |
+| Chrome user agent only for selected sign-in domains, as an opt-in setting | Still masking; the owner's websites (Facebook, VOZ, Instagram, LinkedIn) sign in directly without it. |
 | Open Google sign-in in the default browser | The login would not end up in the account's session, so it would not help. |
 
 ## Consequences
@@ -42,7 +42,7 @@ other identification, per site or globally.
 
 ## Revisit when
 
-- The owner decides [#64].
-- A website the owner needs refuses the default user agent.
+- A website the owner needs refuses the default user agent (open a new issue with the website and
+  the message shown).
 
 [#64]: https://github.com/ppaz0cush/ZEBrowser/issues/64

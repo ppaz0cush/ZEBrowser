@@ -58,6 +58,15 @@ export function createDesktopWorkspaceStore(bridge: ZeBridge): UseBoundStore<Sto
     sleepAccount: (accountId) => call('account:sleep', { accountId }),
     sleepAllBackground: () => call('account:sleepAllBackground', {}),
     markRead: (accountId) => call('account:markRead', { accountId }),
+    clearAccountData: async (accountId, scope) => {
+      try {
+        await bridge.invoke('account:clearData', { accountId, scope })
+        return true
+      } catch (error) {
+        useUi.getState().toast(error instanceof Error ? error.message : String(error), 'error')
+        return false
+      }
+    },
 
     updateSettings: (patch) => {
       set((state) => ({ settings: { ...state.settings, ...patch } }))

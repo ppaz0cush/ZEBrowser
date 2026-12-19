@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Eraser, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { accountSite } from '@core/domain/sites'
@@ -17,7 +17,7 @@ export function AccountsSection() {
   const avatarTexts = useAvatarTexts()
   const groups = useWorkspace((state) => state.groups)
   const { moveAccount, updateAccount } = useWorkspace.getState()
-  const { setAccountDialog, setDeleteAccount, setUnsavedChanges, toast } = useUi.getState()
+  const { setAccountDialog, setDeleteAccount, setClearDataAccount, setUnsavedChanges, toast } = useUi.getState()
   const [editingId, setEditingId] = useState<string | null>(null)
   const confirmLeave = useUi((state) => state.hasUnsavedChanges)
 
@@ -79,6 +79,14 @@ export function AccountsSection() {
                     onClick={() => (editingId === account.id ? !confirmLeave && setEditingId(null) : startEdit(account.id))}
                   >
                     <Pencil className="size-3.5" />
+                  </IconButton>
+                  <IconButton
+                    label={`Clear website data of ${account.name}`}
+                    size="icon-sm"
+                    onClick={() => setClearDataAccount(account.id)}
+                    disabled={editingId === account.id}
+                  >
+                    <Eraser className="size-3.5" />
                   </IconButton>
                   <IconButton
                     label={`Delete ${account.name}`}

@@ -11,5 +11,5 @@
       "@infra/*": ["./src/infrastructure/*"]
     }
   },
-  "include": ["tests", "scripts/**/*.ts", "*.config.ts", "vite.shared.ts"]
+  "include": ["tests", "scripts/**/*.ts", "*.config.ts", "vite.shared.ts", "src/renderer/build-target.d.ts"]
 }
