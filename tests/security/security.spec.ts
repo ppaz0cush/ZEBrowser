@@ -179,3 +179,82 @@ test('notification permission in an allowed account does not enable an unregiste
   expect(await frame.evaluate(() => Notification.permission)).toBe('denied')
   expect(await frame.evaluate(() => ('ze' in window ? typeof window.ze : 'undefined'))).toBe('undefined')
 })
+
+test('websites cannot shape popup windows: always framed, closable, on screen and titled with their site first', async ({ ze }) => {
+  await ze.addAccount('Account A', '/links?acct=A')
+  const page = await ze.page('/links')
+  await page.locator('#hostile-popup').click()
+  await expect.poll(() => ze.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(2)
+  const popup = await ze.app.evaluate(({ BrowserWindow, screen }) => {
+    const [main] = BrowserWindow.getAllWindows().filter((window) => window.getParentWindow() === null)
+    const window = BrowserWindow.getAllWindows().find((item) => item.getParentWindow() !== null)!
+    const bounds = window.getBounds()
+    const content = window.getContentBounds()
+    const work = screen.getDisplayMatching(main.getBounds()).workArea
+    return {
+      framed: bounds.height - content.height > 0,
+      kiosk: window.isKiosk(),
+      fullScreen: window.isFullScreen(),
+      alwaysOnTop: window.isAlwaysOnTop(),
+      closable: window.isClosable(),
+      modal: window.isModal(),
+      opacity: window.getOpacity(),
+      // A few pixels of rounding at fractional Windows display scaling.
+      onScreen:
+        bounds.x >= work.x - 8 &&
+        bounds.y >= work.y - 8 &&
+        bounds.x + bounds.width <= work.x + work.width + 8 &&
+        bounds.y + bounds.height <= work.y + work.height + 8,
+    }
+  })
+  expect(popup).toEqual({
+    framed: true,
+    kiosk: false,
+    fullScreen: false,
+    alwaysOnTop: false,
+    closable: true,
+    modal: false,
+    opacity: 1,
+    onScreen: true,
+  })
+  await expect
+    .poll(() =>
+      ze.app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()
+          .find((item) => item.getParentWindow() !== null)
+          ?.getTitle(),
+      ),
+    )
+    .toMatch(/^127\.0\.0\.1 — /u)
+})
+
+test('allowing the microphone never allows the camera; each device is remembered separately', async ({ ze }) => {
+  await ze.addAccount('Account A', '/media?acct=A')
+  const page = await ze.page('/media')
+  const prompt = ze.ui.getByTestId('prompt-bar')
+
+  await page.locator('#mic').click()
+  await expect(prompt).toContainText('wants to use your microphone')
+  await prompt.getByTestId('prompt-allow').click()
+  await expect(page.locator('#result')).toHaveText('granted:audio')
+
+  await page.locator('#cam').click()
+  await expect(prompt).toContainText('wants to use your camera')
+  await prompt.getByTestId('prompt-block').click()
+  await expect(page.locator('#result')).toHaveText('NotAllowedError')
+
+  // Remembered per device: the microphone is allowed again without asking, the camera stays blocked.
+  await page.locator('#mic').click()
+  await expect(page.locator('#result')).toHaveText('granted:audio')
+  await page.locator('#cam').click()
+  await expect(page.locator('#result')).toHaveText('NotAllowedError')
+  await expect(prompt).toBeHidden()
+})
+
+test('electron-log cannot be reached over IPC and client certificates are never sent', async ({ ze }) => {
+  const result = await ze.app.evaluate(({ app, ipcMain }) => ({
+    logListeners: ipcMain.listenerCount('__ELECTRON_LOG__'),
+    certificateHandlers: app.listenerCount('select-client-certificate'),
+  }))
+  expect(result).toEqual({ logListeners: 0, certificateHandlers: 1 })
+})

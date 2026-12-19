@@ -54,6 +54,7 @@ it('does not roll account or tab selection back and forth while older main-proce
     },
     onIntent: () => () => {},
     onNotice: () => () => {},
+    onSnapshot: () => () => {},
   }
   const store = createDesktopWorkspaceStore(bridge)
   await Promise.resolve()

@@ -1,12 +1,15 @@
 import { useEffect } from 'react'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { AccountDialog } from '@/features/accounts/AccountDialog'
+import { ClearDataDialog } from '@/features/accounts/ClearDataDialog'
 import { DeleteAccountDialog } from '@/features/accounts/DeleteAccountDialog'
+import { ScreenShareDialog } from '@/features/browser/ScreenShareDialog'
 import { Toaster } from '@/features/feedback/Toaster'
 import { DeleteGroupDialog } from '@/features/groups/DeleteGroupDialog'
 import { WelcomeScreen } from '@/features/onboarding/WelcomeScreen'
 import { SettingsPage } from '@/features/settings/SettingsPage'
 import { bridge } from '@/platform/bridge'
+import { useBrowserState } from '@/platform/browser-state'
 import { useTheme } from '@/state/preferences-store'
 import { useUi } from '@/state/ui-store'
 import { useWorkspace } from '@/state/workspace-store'
@@ -33,9 +36,11 @@ export function App() {
       // Shortcuts pressed while a web page has focus, and messages from the main process.
       const offIntent = bridge.onIntent((intent) => void executeIntent(intent))
       const offNotice = bridge.onNotice((notice) => useUi.getState().toast(notice.message, notice.tone))
+      const offSnapshot = bridge.onSnapshot((snapshot) => useBrowserState.setState({ snapshot }))
       return () => {
         offIntent()
         offNotice()
+        offSnapshot()
       }
     }
     // Mock mode simulates automatic sleeping in the browser (the desktop app does it in the main process).
@@ -51,6 +56,8 @@ export function App() {
       {settingsOpen && <SettingsPage />}
       <AccountDialog />
       <DeleteAccountDialog />
+      <ClearDataDialog />
+      <ScreenShareDialog />
       <DeleteGroupDialog />
       <Toaster />
     </TooltipProvider>

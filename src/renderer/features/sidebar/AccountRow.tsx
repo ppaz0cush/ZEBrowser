@@ -1,4 +1,4 @@
-import { BellOff, FolderInput, Moon, Pencil, Trash2 } from 'lucide-react'
+import { BellOff, Eraser, FolderInput, Moon, Pencil, Trash2 } from 'lucide-react'
 import {
   ContextMenu,
   ContextMenuCheckboxItem,
@@ -107,7 +107,7 @@ function AccountMenu({
 }) {
   const groups = useWorkspace((state) => state.groups)
   const { sleepAccount, markRead, updateAccount, moveAccountToGroup } = useWorkspace.getState()
-  const { setAccountDialog, setDeleteAccount } = useUi.getState()
+  const { setAccountDialog, setDeleteAccount, setClearDataAccount } = useUi.getState()
   return (
     <ContextMenuContent className="w-56">
       <ContextMenuItem onSelect={() => setAccountDialog({ mode: 'edit', accountId: account.id })}>
@@ -143,6 +143,9 @@ function AccountMenu({
         </ContextMenuSubContent>
       </ContextMenuSub>
       <ContextMenuSeparator />
+      <ContextMenuItem onSelect={() => setClearDataAccount(account.id)}>
+        <Eraser /> Clear website data…
+      </ContextMenuItem>
       <ContextMenuItem variant="destructive" onSelect={() => setDeleteAccount(account.id)}>
         <Trash2 /> Delete account…
       </ContextMenuItem>

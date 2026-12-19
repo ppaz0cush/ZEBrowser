@@ -92,3 +92,29 @@ test('the tab and the account show when a page plays audio', async ({ ze }) => {
   await ze.addAccount('Account B', '/account?acct=B')
   await expect(ze.accountRow('Account A')).toContainText('Playing audio')
 })
+
+test('a still picture of the page stays visible under menus; the full settings page needs none', async ({ ze }) => {
+  await ze.addAccount('Account A', '/account?acct=A')
+  await ze.identity(await ze.page('acct=A'))
+  const visiblePages = () =>
+    ze.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children.filter((view) => view.getVisible()).length)
+  expect(await visiblePages()).toBe(1)
+
+  await ze.ui.getByRole('button', { name: 'More actions' }).click()
+  const snapshot = ze.ui.getByTestId('page-snapshot')
+  await expect(snapshot).toBeVisible()
+  await expect(snapshot).toHaveAttribute('src', /^data:image\/jpeg;base64,/u)
+  expect(await snapshot.evaluate((image: HTMLImageElement) => image.naturalWidth > 0 && image.naturalHeight > 0)).toBe(true)
+  // The live page is hidden so it cannot cover the menu.
+  await expect.poll(visiblePages).toBe(0)
+  await expect(ze.ui.getByRole('menu')).toBeVisible()
+
+  await ze.ui.keyboard.press('Escape')
+  await expect(snapshot).toHaveCount(0)
+  await expect.poll(visiblePages).toBe(1)
+
+  await ze.ui.keyboard.press('Control+,')
+  await expect(ze.ui.getByTestId('settings-page')).toBeVisible()
+  await expect.poll(visiblePages).toBe(0)
+  await expect(snapshot).toHaveCount(0)
+})

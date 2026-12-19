@@ -14,6 +14,7 @@ import type {
   AccountSession,
   AppSettings,
   BrowserTab,
+  ClearDataScope,
   GroupId,
   TabId,
   WorkspaceConfig,
@@ -278,6 +279,18 @@ export class WorkspaceService implements EngineEvents {
     })
     for (const id of ids) this.sleepAccount(id)
     return ids
+  }
+
+  /**
+   * Clears the account's website data without deleting the account, its tabs or its settings.
+   * After signing out ('everything') its open pages reload so they show the signed-out state.
+   */
+  async clearAccountData(accountId: AccountId, scope: ClearDataScope): Promise<void> {
+    this.requireAccount(accountId)
+    await this.deps.engine.clearAccountData(accountId, scope)
+    const session = this.sessions.get(accountId)
+    if (scope !== 'everything' || !session) return
+    for (const tab of session.tabs) if (this.live.has(tab.id) && tab.state !== 'invalid-url') this.reload(accountId, tab.id)
   }
 
   markRead(accountId: AccountId): void {

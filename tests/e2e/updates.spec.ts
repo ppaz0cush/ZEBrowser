@@ -2,15 +2,20 @@ import { createHash } from 'node:crypto'
 import type { ReleaseManifest } from '@core/domain/releases'
 import { startReleaseServer } from '../test-site/release-server'
 import { expect, test } from './fixtures'
+import { NEXT_VERSION } from './versions'
 
 const zip = Buffer.from('Local metadata fixture; never installed.')
 const manifest: ReleaseManifest = {
   format: 'ze-browser-release',
   formatVersion: 1,
-  version: '0.2.1',
+  version: NEXT_VERSION,
   platform: 'win32',
   architecture: 'x64',
-  asset: { name: 'ZE-Browser-0.2.1-portable-win-x64.zip', size: zip.length, sha256: createHash('sha256').update(zip).digest('hex') },
+  asset: {
+    name: `ZE-Browser-${NEXT_VERSION}-portable-win-x64.zip`,
+    size: zip.length,
+    sha256: createHash('sha256').update(zip).digest('hex'),
+  },
   source: { commit: 'a'.repeat(40), dirty: false },
 }
 
@@ -31,7 +36,7 @@ test('update checks are explicit, distinguish no stable release and rate limits,
     await expect(ze.ui.getByTestId('settings-page')).toContainText('GitHub is limiting')
     server.setScenario('available')
     await ze.ui.getByRole('button', { name: 'Try again' }).click()
-    await expect(ze.ui.getByTestId('settings-page')).toContainText('Version 0.2.1 is available')
+    await expect(ze.ui.getByTestId('settings-page')).toContainText(`Version ${NEXT_VERSION} is available`)
     await expect(ze.ui.getByRole('button', { name: 'Download and restart' })).toBeDisabled()
     expect(server.calls.every((call) => call.cookie === null)).toBe(true)
   } finally {

@@ -1,5 +1,9 @@
 import { join } from 'node:path'
+import { ipcMain } from 'electron'
 import log from 'electron-log/main'
+
+/** IPC channel electron-log opens for renderer logging; no renderer of this app logs through it. */
+const ELECTRON_LOG_CHANNEL = '__ELECTRON_LOG__'
 
 export interface Logger {
   debug(message: string, ...details: unknown[]): void
@@ -18,6 +22,9 @@ export function createLogger(logsDir: string, options: { console: boolean }): Lo
   log.transports.file.level = 'info'
   log.transports.console.level = options.console ? 'debug' : false
   log.errorHandler.startCatching({ showDialog: false })
+  // Websites must not be able to write log lines or open error dialogs through it.
+  ipcMain.removeAllListeners(ELECTRON_LOG_CHANNEL)
+  ipcMain.removeHandler(ELECTRON_LOG_CHANNEL)
   return log
 }
 

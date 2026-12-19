@@ -1,15 +1,16 @@
 # Portable release procedure
 
 This is the release workflow for #62. Preparing a build does **not** approve, merge or publish it.
-The owner must accept the functionality and approve the release source first.
+The owner must accept the functionality and approve the release source first — or have delegated
+that decision explicitly (record the delegation in PRODUCT.md and the release notes).
 
 ## Before preparing a release
 
-- Confirm owner acceptance of the release scope and the relevant GitHub issues.
-- Resolve the licence decision (#3) before calling the distribution open source.
+- Confirm owner acceptance (or recorded delegation) of the release scope and the relevant GitHub issues.
+- Check `npm audit` against [docs/security/dependencies.md](../security/dependencies.md) and repeat a
+  security review after larger changes ([last review](../security/review-2026-12-19.md)).
 - Use an owner-approved commit on `main`; never publish directly from unreviewed `develop`.
-- Read the outstanding security and compatibility issues, including #51 and #68.
-- Choose a stable version such as `0.2.0`; development versions such as `0.2.0-dev` are not stable releases.
+- Choose a stable version such as `1.0.0`; development versions such as `1.1.0-dev` are not stable releases.
 - Update `package.json`, the lockfile, CHANGELOG and the release notes in a reviewed pull request.
 - Keep database migrations immutable and run the historical database and backup fixtures.
 
@@ -40,12 +41,12 @@ never recursively deleted. Move a used target outside the build directory and us
 
 ## Release artifacts
 
-For version `0.2.0`, attach the generated files together:
+For version `1.0.0`, attach the generated files together:
 
 | File | Purpose |
 |---|---|
-| `ZE-Browser-0.2.0-portable-win-x64.zip` | Portable Windows application |
-| `ZE-Browser-0.2.0-release.json` | Version, platform, architecture, artifact name, size and SHA-256 |
+| `ZE-Browser-1.0.0-portable-win-x64.zip` | Portable Windows application |
+| `ZE-Browser-1.0.0-release.json` | Version, platform, architecture, artifact name, size and SHA-256 |
 | `SHA256SUMS` | Human-readable checksums for the ZIP and manifest |
 
 A checksum detects corruption; it is **not** a publisher signature. The application accepts
@@ -57,18 +58,18 @@ Only after owner approval:
 
 1. Confirm the exact source commit is on `main`, its CI passed, and the worktree is clean.
 2. Create and push an annotated tag that matches `package.json`, for example:
-   `git tag -a v0.2.0 <approved-commit> -m "ZE Browser 0.2.0"` and
-   `git push origin refs/tags/v0.2.0`.
+   `git tag -a v1.0.0 <approved-commit> -m "ZE Browser 1.0.0"` and
+   `git push origin refs/tags/v1.0.0`.
 3. Create a draft release from that tag with the verified artifacts and reviewed release notes:
 
 ```text
-gh release create v0.2.0 release/verified/ZE-Browser-0.2.0-portable-win-x64.zip release/verified/ZE-Browser-0.2.0-release.json release/verified/SHA256SUMS --verify-tag --draft --title "ZE Browser 0.2.0" --notes-file <reviewed-release-notes>
+gh release create v1.0.0 release/verified/ZE-Browser-1.0.0-portable-win-x64.zip release/verified/ZE-Browser-1.0.0-release.json release/verified/SHA256SUMS --verify-tag --draft --title "ZE Browser 1.0.0" --notes-file <reviewed-release-notes>
 ```
 
 4. Verify the draft's tag, source commit, filenames, sizes and SHA-256 values against the local
    artifacts. Download them again and verify their checksums.
 5. Ask the owner to approve publication. Publish through GitHub's release UI or
-   `gh release edit v0.2.0 --draft=false --latest`.
+   `gh release edit v1.0.0 --draft=false --latest`.
 6. Verify the public release API exposes the expected stable release and assets. Exercise
    **Check for updates** from the preceding portable version.
 7. Update GitHub Project **Released Version** and Status = **Released** only for accepted

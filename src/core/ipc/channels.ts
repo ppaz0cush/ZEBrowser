@@ -4,6 +4,7 @@ export const IPC_CHANNELS = {
   state: 'ze:state',
   intent: 'ze:intent',
   notice: 'ze:notice',
+  snapshot: 'ze:snapshot',
 } as const
 
 /** Reply envelope of `IPC_CHANNELS.command`: errors carry a message meant for the user. */

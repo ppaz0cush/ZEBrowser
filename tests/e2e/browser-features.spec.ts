@@ -1,6 +1,14 @@
+import type { ZeBridge } from '@core/ipc/contract'
+import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from './fixtures'
+
+function readMarkOfTheWeb(file: string): string {
+  const literal = file.replace(/'/gu, "''")
+  const command = `Get-Content -LiteralPath '${literal}' -Stream Zone.Identifier -ErrorAction SilentlyContinue`
+  return spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8' }).stdout
+}
 
 test('downloads are saved with a unique name and listed in the toolbar', async ({ ze, site }) => {
   await ze.addAccount('Account A', '/account?acct=A')
@@ -13,6 +21,8 @@ test('downloads are saved with a unique name and listed in the toolbar', async (
     await expect.poll(() => existsSync(join(folder, name))).toBe(true)
   }
   expect(readFileSync(join(folder, 'ze-test-report.txt'), 'utf8')).toContain('Synthetic report')
+  // Mark of the Web: Windows SmartScreen and Office treat the file as downloaded from the internet.
+  await expect.poll(() => readMarkOfTheWeb(join(folder, 'ze-test-report.txt'))).toContain('ZoneId=3')
   await ze.ui.getByTestId('downloads-button').click()
   await expect(ze.ui.getByTestId('download-item')).toHaveCount(2)
   await ze.ui.keyboard.press('Escape')
@@ -163,4 +173,61 @@ test('configuration export and import: preview, confirmation, logins of kept acc
   await expect(ze.accountRow('Account B')).toHaveCount(0)
   expect(await ze.identity(await ze.page('acct=A'))).toEqual(['Alice', 'Alice', 'Alice'])
   await expect.poll(() => existsSync(join(ze.dataDir, 'backups'))).toBe(true)
+})
+
+test('Settings › Performance shows the memory of each awake account and can put one to sleep', async ({ ze }) => {
+  await ze.addAccount('Account A', '/account?acct=A')
+  await ze.page('acct=A')
+  await ze.addAccount('Account B', '/account?acct=B')
+  await ze.page('acct=B')
+  const idA = await ze.accountRow('Account A').getAttribute('data-account-id')
+  const idB = await ze.accountRow('Account B').getAttribute('data-account-id')
+
+  await ze.ui.keyboard.press('Control+,')
+  await ze.ui.getByTestId('settings-page').getByRole('button', { name: 'Performance', exact: true }).click()
+  const megabytes = async (testId: string) => Number((await ze.ui.getByTestId(testId).innerText()).replace(/[^0-9]/gu, ''))
+  await expect(ze.ui.getByTestId(`memory-${idA}`)).toContainText('MB')
+  await expect(ze.ui.getByTestId(`memory-${idB}`)).toContainText('MB')
+  expect(await megabytes(`memory-${idA}`)).toBeGreaterThan(0)
+  expect(await megabytes('memory-shared')).toBeGreaterThan(0)
+  expect(await megabytes('memory-total')).toBeGreaterThanOrEqual(await megabytes(`memory-${idA}`))
+
+  // Account B is active; account A can sleep and then no longer uses page memory.
+  await expect(ze.ui.getByRole('button', { name: 'Put Account B to sleep' })).toBeDisabled()
+  await ze.ui.getByRole('button', { name: 'Put Account A to sleep' }).click()
+  await expect(ze.ui.getByTestId(`memory-${idA}`)).toHaveCount(0)
+  await expect(ze.accountRow('Account A')).toContainText(/asleep|sleeping/iu)
+})
+
+test('screen sharing asks with a picker every time; cancelling shares nothing', async ({ ze }) => {
+  await ze.addAccount('Account A', '/screen?acct=A')
+  const page = await ze.page('/screen')
+
+  await page.locator('#share').click()
+  const picker = ze.ui.getByTestId('screen-picker')
+  await expect(picker).toBeVisible()
+  await expect(picker).toContainText('127.0.0.1')
+  await ze.ui.getByTestId('screen-cancel').click()
+  await expect(page.locator('#result')).toHaveText('NotAllowedError')
+  await expect(picker).toHaveCount(0)
+
+  await page.locator('#share').click()
+  await expect(picker).toBeVisible()
+  await expect(ze.ui.getByTestId('screen-share')).toBeDisabled()
+  await ze.ui.getByTestId('screen-source').first().click()
+  await ze.ui.getByTestId('screen-share').click()
+  await expect(page.locator('#result')).toHaveText('shared:1')
+
+  // Only a screen or window offered in the picker can be shared, never an arbitrary source id.
+  await page.locator('#share').click()
+  await expect(picker).toBeVisible()
+  await expect(ze.ui.getByTestId('screen-source').first()).toBeVisible()
+  await ze.ui.evaluate(async () => {
+    const api = (window as typeof window & { ze: ZeBridge }).ze
+    const state = await api.invoke('state:get', {})
+    const request = state.prompts.find((item) => item.kind === 'screen')
+    if (request) await api.invoke('screen:share', { promptId: request.id, sourceId: 'screen:987654:0', audio: false })
+  })
+  await expect(page.locator('#result')).toHaveText('NotAllowedError')
+  await expect(picker).toHaveCount(0)
 })

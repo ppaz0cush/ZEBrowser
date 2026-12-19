@@ -1,6 +1,7 @@
 import {
-  type BrowserWindow,
+  BrowserWindow,
   WebContentsView,
+  screen,
   shell,
   type BrowserWindowConstructorOptions,
   type HandlerDetails,
@@ -12,8 +13,9 @@ import {
 } from 'electron'
 import contextMenu from 'electron-context-menu'
 import { hostOf, isWebUrl } from '@core/domain/navigation'
-import type { AccountId, BrowserTab, TabId } from '@core/domain/types'
-import type { FindState } from '@core/ipc/contract'
+import { clampPopupBounds, popupFeatureBounds } from '@core/domain/popup-bounds'
+import type { AccountId, BrowserTab, ClearDataScope, TabId } from '@core/domain/types'
+import type { FindState, PageSnapshot } from '@core/ipc/contract'
 import { isReservedInPage, matchShortcut, type ShortcutIntent } from '@core/shortcuts'
 import type { AccountActivity, BrowserEngine, EngineEvents, TabSeed } from '@modules/workspace/ports'
 import { redactUrl, type Logger } from '../platform/logger'
@@ -38,6 +40,7 @@ export interface ViewEngineDeps {
   newTabId: () => TabId
   allowDevTools: boolean
   deleteAccountData: (accountId: AccountId) => void
+  clearAccountData: (accountId: AccountId, scope: ClearDataScope) => Promise<void>
   isDownloading: (accountId: AccountId) => boolean
   isCapturing: (accountId: AccountId) => boolean
   /** A page navigated or closed (ends camera/microphone use, drops its prompts). */
@@ -48,7 +51,12 @@ export interface ViewEngineDeps {
   onIntent: (intent: ShortcutIntent) => void
   /** Find, zoom, full screen or popup state changed. */
   onChange: () => void
+  /** A picture of the page shown under a menu or dialog; null when the live page is back. */
+  onSnapshot: (snapshot: PageSnapshot | null) => void
 }
+
+/** Longest wait for a page picture before the page is hidden without one. */
+const SNAPSHOT_TIMEOUT_MS = 250
 
 const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5]
 
@@ -99,7 +107,13 @@ export class ViewEngine implements BrowserEngine {
   private readonly pages = new Map<TabId, Page>()
   private shown: TabId | null = null
   private bounds: Rectangle | null = null
+  /** The page is hidden because a menu, dialog or the settings page covers it. */
   private overlay = false
+  /** The overlay most recently reported by the UI (the page hides once its picture is taken). */
+  private overlayRequested = false
+  /** Increments on every overlay change; a picture taken for an older overlay is discarded. */
+  private overlayRun = 0
+  private snapshotShown = false
   private htmlFullscreen: TabId | null = null
   private readonly popups = new Map<AccountId, Set<BrowserWindow>>()
   private find: FindState | null = null
@@ -184,6 +198,15 @@ export class ViewEngine implements BrowserEngine {
     this.deps.deleteAccountData(accountId)
   }
 
+  async clearAccountData(accountId: AccountId, scope: ClearDataScope): Promise<void> {
+    if (scope === 'everything') {
+      // Sign-in popups would keep showing the old login state.
+      for (const popup of this.popups.get(accountId) ?? []) if (!popup.isDestroyed()) popup.close()
+      this.popups.delete(accountId)
+    }
+    await this.deps.clearAccountData(accountId, scope)
+  }
+
   activity(accountId: AccountId): AccountActivity {
     const pages = [...this.pages.values()].filter((page) => page.accountId === accountId)
     return {
@@ -196,11 +219,38 @@ export class ViewEngine implements BrowserEngine {
 
   // ------------------------------------------------------------ layout, find, zoom
 
-  /** Content area reported by the UI; `overlay` hides the page while a menu or dialog covers it. */
-  setLayout(bounds: Rectangle | null, overlay: boolean): void {
+  /**
+   * Content area reported by the UI; `overlay` hides the page while a menu or dialog covers it.
+   * With `snapshot`, a picture of the page is taken first and shown by the UI in its place, so the
+   * page area does not turn blank behind a small menu or dialog.
+   */
+  setLayout(bounds: Rectangle | null, overlay: boolean, snapshot = false): void {
     this.bounds = bounds
-    this.overlay = overlay
-    this.applyLayout()
+    const opening = overlay && !this.overlayRequested
+    this.overlayRequested = overlay
+    if (!overlay) {
+      this.overlayRun += 1
+      this.overlay = false
+      this.applyLayout()
+      if (this.snapshotShown) {
+        this.snapshotShown = false
+        this.deps.onSnapshot(null)
+      }
+      return
+    }
+    if (!opening) {
+      this.applyLayout()
+      return
+    }
+    const run = ++this.overlayRun
+    const page = this.shown ? this.pages.get(this.shown) : undefined
+    const visible = page !== undefined && page.view.getVisible() && this.htmlFullscreen === null
+    if (!snapshot || !visible) {
+      this.overlay = true
+      this.applyLayout()
+      return
+    }
+    void this.coverWithSnapshot(page, run)
   }
 
   focusShownPage(): void {
@@ -253,12 +303,44 @@ export class ViewEngine implements BrowserEngine {
     for (const page of contents) if (!page.isDestroyed()) page.once('will-prevent-unload', (event) => event.preventDefault())
   }
 
+  /** Processes rendering each account's pages, popups and their frames (for memory figures). */
+  accountProcesses(): { accountId: AccountId; pid: number }[] {
+    const result: { accountId: AccountId; pid: number }[] = []
+    const add = (accountId: AccountId, contents: WebContents) => {
+      if (contents.isDestroyed()) return
+      for (const frame of contents.mainFrame.framesInSubtree) if (frame.osProcessId > 0) result.push({ accountId, pid: frame.osProcessId })
+    }
+    for (const page of this.pages.values()) add(page.accountId, page.view.webContents)
+    for (const [accountId, windows] of this.popups) for (const popup of windows) if (!popup.isDestroyed()) add(accountId, popup.webContents)
+    return result
+  }
+
   /** Test and diagnostics helper: tab id of a page. */
   tabOf(contents: WebContents): TabId | undefined {
     return [...this.pages.values()].find((page) => page.view.webContents === contents)?.tabId
   }
 
   // ------------------------------------------------------------ internals
+
+  /** Takes a picture of the visible page, hands it to the UI, then hides the live page. */
+  private async coverWithSnapshot(page: Page, run: number): Promise<void> {
+    try {
+      const contents = page.view.webContents
+      const image = await Promise.race([
+        contents.capturePage(),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), SNAPSHOT_TIMEOUT_MS)),
+      ])
+      if (run === this.overlayRun && image && !image.isEmpty() && !contents.isDestroyed()) {
+        this.deps.onSnapshot({ tabId: page.tabId, dataUrl: `data:image/jpeg;base64,${image.toJPEG(80).toString('base64')}` })
+        this.snapshotShown = true
+      }
+    } catch {
+      // Without a picture the page area is simply empty while the overlay is open.
+    }
+    if (run !== this.overlayRun) return
+    this.overlay = true
+    this.applyLayout()
+  }
 
   private webPreferences(accountId: AccountId): WebPreferences {
     return webPreferencesFor(this.deps.sessions, accountId, this.deps.allowDevTools)
@@ -401,7 +483,6 @@ export class ViewEngine implements BrowserEngine {
       this.events?.tabClosedByPage(page.tabId)
     })
     contents.setWindowOpenHandler((details) => this.onWindowOpen(page, details))
-    contents.on('did-create-window', (window) => this.adoptPopup(page.accountId, window))
     page.disposeMenu = this.attachContextMenu(contents, (url, background) => this.openTabFromPage(page, url, background))
   }
 
@@ -440,9 +521,7 @@ export class ViewEngine implements BrowserEngine {
       if (/^[a-z][a-z0-9+.-]*:/iu.test(url)) this.deps.askExternal(page.view.webContents, page.accountId, url)
       return { action: 'deny' }
     }
-    if (disposition === 'new-window' && features.trim() !== '') {
-      return { action: 'allow', outlivesOpener: false, overrideBrowserWindowOptions: this.popupOptions() }
-    }
+    if (disposition === 'new-window' && features.trim() !== '') return this.allowPopup(page.accountId, url, features)
     const background = disposition === 'background-tab'
     return {
       action: 'allow',
@@ -469,31 +548,61 @@ export class ViewEngine implements BrowserEngine {
     this.events?.tabOpenedByPage(page.tabId, { id: tabId, url, title: hostOf(url) }, background)
   }
 
-  private popupOptions(): BrowserWindowConstructorOptions {
+  private popupWebPreferences(): WebPreferences {
     return {
-      parent: this.deps.window,
-      autoHideMenuBar: true,
-      backgroundColor: '#ffffff',
-      webPreferences: {
-        sandbox: true,
-        contextIsolation: true,
-        nodeIntegration: false,
-        webviewTag: false,
-        safeDialogs: true,
-        devTools: this.deps.allowDevTools,
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      webviewTag: false,
+      safeDialogs: true,
+      devTools: this.deps.allowDevTools,
+    }
+  }
+
+  /**
+   * Popup windows are built by the app from a fixed set of options: window.open() features may only
+   * suggest a size and position (kept on screen). Frameless, full-screen, kiosk, always-on-top,
+   * unclosable or transparent windows and custom icons are impossible, so a website cannot
+   * disguise a popup as another application or lock the user in.
+   */
+  private allowPopup(accountId: AccountId, url: string, features: string): WindowOpenHandlerResponse {
+    return {
+      action: 'allow',
+      outlivesOpener: false,
+      overrideBrowserWindowOptions: { webPreferences: this.popupWebPreferences() },
+      createWindow: (options) => {
+        const adopted = (options as BrowserWindowConstructorOptions & { webContents?: WebContents }).webContents
+        const parent = this.deps.window
+        const workArea = screen.getDisplayMatching(parent.getBounds()).workArea
+        const popup = new BrowserWindow({
+          ...clampPopupBounds(popupFeatureBounds(features), workArea, parent.getBounds()),
+          parent,
+          show: true,
+          frame: true,
+          autoHideMenuBar: true,
+          backgroundColor: '#ffffff',
+          webPreferences: this.popupWebPreferences(),
+          ...(adopted ? { webContents: adopted } : {}),
+        })
+        this.adoptPopup(accountId, popup)
+        if (!adopted && isWebUrl(url)) void popup.webContents.loadURL(url).catch(() => {})
+        return popup.webContents
       },
     }
   }
 
-  /** Popup windows (e.g. sign-in windows) of an account: same session, real origin in the title. */
+  /** Popup windows (e.g. sign-in windows) of an account: same session, real origin first in the title. */
   private adoptPopup(accountId: AccountId, window: BrowserWindow): void {
     const set = this.popups.get(accountId) ?? new Set<BrowserWindow>()
+    if (set.has(window)) return
     set.add(window)
     this.popups.set(accountId, set)
     window.removeMenu()
     const contents = window.webContents
     const updateTitle = () => {
-      if (!window.isDestroyed()) window.setTitle(`${contents.getTitle() || 'Loading…'} — ${hostOf(contents.getURL()) || 'popup'}`)
+      if (window.isDestroyed()) return
+      const title = (contents.getTitle() || 'Loading…').slice(0, 60)
+      window.setTitle(`${hostOf(contents.getURL()) || 'popup'} — ${title}`)
     }
     contents.on('page-title-updated', (event) => {
       event.preventDefault()
@@ -510,9 +619,8 @@ export class ViewEngine implements BrowserEngine {
         if (/^[a-z][a-z0-9+.-]*:/iu.test(details.url)) this.deps.askExternal(contents, accountId, details.url)
         return { action: 'deny' }
       }
-      return { action: 'allow', outlivesOpener: false, overrideBrowserWindowOptions: this.popupOptions() }
+      return this.allowPopup(accountId, details.url, details.features)
     })
-    contents.on('did-create-window', (child) => this.adoptPopup(accountId, child))
     const disposeMenu = this.attachContextMenu(contents, () => {})
     window.once('closed', () => {
       disposeMenu()

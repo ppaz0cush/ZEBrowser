@@ -7,6 +7,8 @@ const alias = {
   '@infra': fromRoot('src/infrastructure'),
   '@': fromRoot('src/renderer'),
 }
+// Renderer helpers under test run outside both UI builds.
+const define = { __ZE_DESKTOP__: 'false' }
 
 /**
  * Unit tests: pure logic (core, modules, renderer helpers) — fast, no I/O.
@@ -15,8 +17,9 @@ const alias = {
 export default defineConfig({
   test: {
     projects: [
-      { resolve: { alias }, test: { name: 'unit', include: ['tests/unit/**/*.test.ts'], environment: 'node' } },
+      { define, resolve: { alias }, test: { name: 'unit', include: ['tests/unit/**/*.test.ts'], environment: 'node' } },
       {
+        define,
         resolve: { alias },
         test: { name: 'integration', include: ['tests/integration/**/*.test.ts'], environment: 'node', testTimeout: 30_000 },
       },

@@ -18,16 +18,18 @@ impact, and whether the problem is already public. Never send real cookies, pass
 data. ZE Browser is a personal open-source project without a bug bounty; reports are handled as
 quickly as possible, and fixes and advisories are coordinated with the reporter.
 
-**Supported versions:** no release has been published yet. Fixes go into the `develop` branch and
-the next release; only the latest version receives security fixes.
+**Supported versions:** only the latest release on
+[GitHub Releases](https://github.com/ppaz0cush/ZEBrowser/releases) receives security fixes. Fixes
+are developed on `develop` and published as a new version.
 
 ## Principles
 
 1. **Websites are untrusted.** Every page and popup runs in Chromium's sandbox with context
    isolation and without Node.js. A restricted notification-only preload never exposes the
    privileged UI bridge, files, account choices or arbitrary IPC.
-2. **Deny by default.** Permissions, devices, screen sharing, navigation outside the web and new
-   windows of the app's own UI are refused unless explicitly allowed.
+2. **Deny by default.** Permissions, devices, navigation outside the web and new windows of the
+   app's own UI are refused unless explicitly allowed; screen sharing needs a choice in a picker
+   every time.
 3. **One narrow, validated door** between the UI and the main process.
 4. **Everything stays on this computer.** No cloud, no account, no telemetry.
 5. **Verified, not assumed.** Security behaviour is tested in the running app (`tests/security`).
@@ -41,11 +43,12 @@ the next release; only the latest version receives security fixes.
 | App interface | Served from the private origin `app://ui` (only files of the built UI); strict Content-Security-Policy as header and meta tag (scripts only from the app, no inline scripts, no frames, plugins or form submissions); the UI cannot navigate away or open windows; its preload script exposes only the typed `window.ze` bridge. | `src/bootstrap/app-protocol.ts`, `main-window.ts`, `vite.shared.ts` | `tests/security` |
 | UI ↔ main process messages | One channel. The sender must be the main window's top frame on the app origin; every payload is validated against a zod schema; unknown commands are rejected; internal errors are logged, not returned. | `src/infrastructure/ipc/command-server.ts`, `src/core/ipc/contract.ts` | `tests/security` |
 | Navigation | Pages may navigate only to `http:`/`https:` addresses; `file:` and other schemes are refused; the address bar accepts only web addresses; `<webview>` attachment is blocked everywhere. | `view-engine.ts`, `src/core/domain/navigation.ts` | `tests/security` |
-| Website permissions | Asked per account and website: notifications, camera/microphone, location, reading the clipboard — optionally remembered and revocable in Settings › Website permissions. Granted without asking: full screen, writing to the clipboard, pointer lock, encrypted-media playback. Everything else is denied, including device access (USB, HID, serial, Bluetooth), screen sharing and requests from non-web origins. The app's own UI may only write to the clipboard. | `src/infrastructure/browser/permissions.ts`, `src/bootstrap/main.ts` | `tests/security`, end-to-end tests |
+| Website permissions | Asked per account and website: notifications, camera, microphone (separately — allowing one never allows the other), location, reading the clipboard — optionally remembered and revocable in Settings › Website permissions. Screen sharing: a picker every time, never remembered; only an offered screen or window can be shared. Granted without asking: full screen, writing to the clipboard, pointer lock, encrypted-media playback. Everything else is denied, including device access (USB, HID, serial, Bluetooth) and requests from non-web origins. Client certificates are never sent. The app's own UI may only write to the clipboard. | `src/infrastructure/browser/permissions.ts`, `src/bootstrap/main.ts` | `tests/security`, end-to-end tests |
+| Popup windows | Built by the app from a fixed option set: always framed and closable, never full screen, kiosk, modal, transparent or always on top; size and position kept on screen; the website's host first in the title. | `view-engine.ts`, `src/core/domain/popup-bounds.ts` | `tests/security`, unit tests |
 | Links to other applications | `mailto:`, `tel:`, app links: confirmed every time, never remembered. Protocols abused to run code or internal to the app (`ms-msdt:`, `search-ms:`, `ms-officecmd:`, `ms-appinstaller:`, `shell:`, `file:`, `javascript:` and others) are never handed to Windows. | `permissions.ts` | `tests/security` |
-| Downloads | Saved to the Windows Downloads folder under a cleaned, unique name (folder parts and invalid characters removed; existing files never overwritten). Files are opened only when you click *Open*. | `src/infrastructure/browser/downloads.ts`, `file-names.ts` | Unit and end-to-end tests |
+| Downloads | Saved to the Windows Downloads folder under a cleaned, unique name (folder parts and invalid characters removed; existing files never overwritten), with the Windows Mark of the Web. Files are opened only when you click *Open*. | `src/infrastructure/browser/downloads.ts`, `file-names.ts` | Unit and end-to-end tests |
 | Imports | Configuration files are size-limited and validated (format, version, ids used as folder names, addresses, pictures) before a preview is shown; session data in a file is ignored. | `src/core/domain/backup.ts` | Unit and end-to-end tests |
-| Electron binary | Fuses: run-as-Node off, `NODE_OPTIONS` ignored, `--inspect` arguments ignored, cookie encryption on, app code only from the asar archive, no extra privileges for `file://`. | `electron-builder.yml` | Portable fixture checks and unmodified-binary smoke test |
+| Electron binary | Fuses: run-as-Node off, `NODE_OPTIONS` ignored, `--inspect` arguments ignored, cookie encryption on, app code only from the asar archive, no extra privileges for `file://`. Remote-debugging switches are refused outside automated tests; electron-log's IPC channel is closed. | `electron-builder.yml`, `src/bootstrap/main.ts`, `logger.ts` | Portable fixture checks, unmodified-binary smoke test, `tests/security` |
 | Website notifications | Strict bounded messages and per-document tokens; account/origin derived from the main-frame sender and session. Permission/preferences are rechecked. No image paths or toast XML are accepted from websites; notification bodies are not logged or stored in the application database. Unsupported frames/workers are denied. | `notifications.ts`, `permissions.ts`, `src/preload/notifications.ts` | Unit, security, native routing and hardened portable tests |
 | Portable updates | Fixed official GitHub release source, HTTPS redirects to allowed GitHub hosts, no website cookies, bounded metadata and SHA-256 checks. Archive traversal, duplicates, links, device names, data and excessive size are refused. Exclusive update lock/journal, same-volume replacement and recoverable wrapper rollback preserve personal data. | `src/infrastructure/updates`, `resources/portable/tools/update.ps1` | Unit, integration and real portable-update tests |
 | Data locality | All data in the data folder next to the app; development and tests use separate folders; an account's login data is deleted with the account. | `src/infrastructure/platform/data-paths.ts`, `profile-cleaner.ts` | Unit, end-to-end and portable smoke tests |
@@ -106,14 +109,14 @@ contain local folder paths and internal account ids — check before sharing a l
 - **Manual updates:** ZE Browser bundles its own Chromium. Security fixes in Chromium reach you
   only with a new ZE Browser version, so keep it updated.
 - **Honest user agent:** ZE Browser does not disguise itself as Chrome; some sign-in providers
-  (notably Google) may refuse it ([#64](https://github.com/ppaz0cush/ZEBrowser/issues/64),
-  [decision 0008](docs/decisions/0008-default-user-agent.md)).
-- **Screen sharing** requests are refused until a picker exists
-  ([#67](https://github.com/ppaz0cush/ZEBrowser/issues/67)).
+  (notably Google) may refuse it ([decision 0008](docs/decisions/0008-default-user-agent.md)).
+- **Screen sharing** keeps the sharing account awake until its page navigates or closes.
 - **Ad blocking** filters network requests only; it is a convenience, not a security boundary.
 - **Same account, same session:** all tabs and popups of one account share its session by design.
 - **Development builds** (`npm run dev`) enable developer tools; use the packaged app for real accounts.
-- Downloaded files are not scanned by ZE Browser.
+- Downloaded files are not scanned by ZE Browser (Windows acts on their Mark of the Web).
+- Accepted risks of the last review: [docs/security/review-2026-12-19.md](docs/security/review-2026-12-19.md);
+  dependency advisories: [docs/security/dependencies.md](docs/security/dependencies.md).
 
 ## Security tests and reviews
 
@@ -122,9 +125,11 @@ and checks in the real app: sandbox, isolation and absence of Node.js for every 
 files from pages or the address bar; the UI cannot be navigated or open windows and blocks
 injected scripts; malformed and unknown commands are rejected; permissions are denied unless
 allowed; links to other applications need confirmation and dangerous ones are refused; the app
-itself contacts no servers (network log). `npm run test:security` also runs the security-focused
-unit tests (`tests/unit/security.test.ts`: untrusted backups, addresses, download file names, the
-UI command contract).
+itself contacts no servers (network log); popups cannot be disguised; camera and microphone are
+separate; electron-log has no IPC channel and client certificates are never sent.
+`npm run test:security` also runs the security-focused unit tests (`tests/unit/security.test.ts`,
+`tests/unit/security-rules.test.ts`: untrusted backups, addresses, download file names, the UI
+command contract, device permissions and popup bounds).
 
-Planned: a privacy verification ([#49](https://github.com/ppaz0cush/ZEBrowser/issues/49)) and a
-security review before the stable release ([#51](https://github.com/ppaz0cush/ZEBrowser/issues/51)).
+Reviews: [pre-release review of 2026-12-19](docs/security/review-2026-12-19.md) (#51). Repeat a
+review before every major release and after changes to IPC, permissions, windows or updates.

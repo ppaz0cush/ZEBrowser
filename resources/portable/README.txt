@@ -14,4 +14,6 @@ Backup:     Settings > Backup and restore exports your configuration (never logi
 Windows may show "Windows protected your PC" because the app is not code-signed:
 choose "More info" > "Run anyway".
 
-Source code and help: https://github.com/ppaz0cush/ZEBrowser
+User guide:  https://github.com/ppaz0cush/ZEBrowser/wiki/ZE-Browser
+Source code: https://github.com/ppaz0cush/ZEBrowser (MIT licence: app\LICENSE.txt;
+             bundled open-source packages: app\THIRD-PARTY-NOTICES.txt)

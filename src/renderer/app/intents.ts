@@ -13,7 +13,7 @@ export function executeIntent(intent: ShortcutIntent): boolean {
   const ui = useUi.getState()
   const ws = useWorkspace.getState()
   if (intent.type === 'show-browser') {
-    if (ui.accountDialog || ui.deleteAccountId || ui.deleteGroupId || ui.hasUnsavedChanges) {
+    if (ui.accountDialog || ui.deleteAccountId || ui.clearDataAccountId || ui.deleteGroupId || ui.hasUnsavedChanges) {
       ui.toast('Account opened. Finish editing to show its page.')
     } else {
       ui.closeSettings()
@@ -24,7 +24,7 @@ export function executeIntent(intent: ShortcutIntent): boolean {
     }
     return true
   }
-  if (ui.accountDialog || ui.deleteAccountId || ui.deleteGroupId) return false
+  if (ui.accountDialog || ui.deleteAccountId || ui.clearDataAccountId || ui.deleteGroupId) return false
   if (intent.type === 'settings') {
     ui.openSettings()
     return true

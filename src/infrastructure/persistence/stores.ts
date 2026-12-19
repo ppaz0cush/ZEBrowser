@@ -1,3 +1,4 @@
+import { LEGACY_MEDIA_PERMISSION } from '@core/domain/media-permissions'
 import type { PermissionDecision } from '@core/ipc/contract'
 import { and, eq, sql } from 'drizzle-orm'
 import type { AppDatabase } from './database'
@@ -13,6 +14,8 @@ export class PermissionStore {
 
   static async load(db: AppDatabase): Promise<PermissionStore> {
     const store = new PermissionStore(db)
+    // Answers that allowed camera and microphone together are asked again, per device.
+    db.transaction([db.orm.delete(sitePermissions).where(eq(sitePermissions.permission, LEGACY_MEDIA_PERMISSION))])
     for (const row of await db.orm.select().from(sitePermissions)) {
       store.decisions.set(key(row.accountId, row.origin, row.permission), {
         accountId: row.accountId,

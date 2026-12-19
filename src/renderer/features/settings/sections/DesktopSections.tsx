@@ -9,7 +9,8 @@ import { SectionTitle, SettingGroup, SettingRow } from '../SettingRow'
 
 const PERMISSION_LABELS: Record<string, string> = {
   notifications: 'Notifications',
-  media: 'Camera and microphone',
+  'media:audio': 'Microphone',
+  'media:video': 'Camera',
   geolocation: 'Location',
   'clipboard-read': 'Read clipboard',
 }

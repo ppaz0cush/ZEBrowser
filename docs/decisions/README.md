@@ -13,15 +13,16 @@ mandatory rules in [REQUIREMENTS.md](../../REQUIREMENTS.md); the overview in
 | [0004](0004-sqlite-with-node-sqlite-and-drizzle.md) | SQLite via `node:sqlite`, Drizzle schema and migrations, own migration runner | Accepted (supersedes the JSON-file plan) |
 | [0005](0005-portable-data-layout.md) | Portable data layout, single-instance lock per data folder, separate profiles, cookie encryption | Accepted |
 | [0006](0006-global-adblock-ghostery-engine.md) | Global adblock with Ghostery's core engine, network requests only | Accepted (supersedes the adblocker-electron plan) |
-| [0007](0007-native-views-above-ui.md) | Native page views above the UI: hide under menus, native tooltips, bars | Accepted |
-| [0008](0008-default-user-agent.md) | Default Electron user agent, no identity masking | Accepted — pending owner review ([#64]) |
+| [0007](0007-native-views-above-ui.md) | Native page views above the UI: hidden (with a still picture) under menus, native tooltips, bars | Accepted |
+| [0008](0008-default-user-agent.md) | Default Electron user agent, no identity masking | Accepted |
 | [0009](0009-typescript-and-linting.md) | TypeScript 6, ESLint + typescript-eslint, Prettier, dependency-cruiser | Accepted |
 | [0010](0010-test-strategy.md) | Test strategy: real app, local test site, synthetic data | Accepted |
 | [0011](0011-portable-packaging.md) | electron-builder "dir" + own portable assembly + ZIP + Update.bat | Accepted |
-| [0012](0012-notifications-and-manual-updates.md) | Restricted account notifications, native zoom persistence, manual verified updates and recoverable release tooling | Implemented; owner acceptance pending |
+| [0012](0012-notifications-and-manual-updates.md) | Restricted account notifications, native zoom persistence, manual verified updates and recoverable release tooling | Accepted |
+| [0013](0013-mit-licence-and-third-party-notices.md) | MIT licence; third-party notices generated from the bundles | Accepted |
 
-Several of these decisions were taken during the autonomous v0.2 build; the ones that touch
-product behaviour are listed for owner review in [PRODUCT.md](../../PRODUCT.md).
+Several of these decisions were taken during autonomous builds; on 2026-12-19 the owner delegated
+their acceptance for v1.0 (see [PRODUCT.md](../../PRODUCT.md)). New decisions follow the rules below.
 
 ## Rules
 
@@ -61,4 +62,3 @@ What we do, specifically enough to check the code against it.
 Concrete triggers that would make us reconsider.
 ```
 
-[#64]: https://github.com/ppaz0cush/ZEBrowser/issues/64

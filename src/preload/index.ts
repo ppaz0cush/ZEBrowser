@@ -26,6 +26,7 @@ const bridge: ZeBridge = {
   onState: subscribe(IPC_CHANNELS.state),
   onIntent: subscribe(IPC_CHANNELS.intent),
   onNotice: subscribe(IPC_CHANNELS.notice),
+  onSnapshot: subscribe(IPC_CHANNELS.snapshot),
 }
 
 contextBridge.exposeInMainWorld('ze', bridge)

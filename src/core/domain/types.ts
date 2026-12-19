@@ -150,6 +150,10 @@ export interface WorkspaceSnapshot extends WorkspaceConfig {
   blockedCount: number
 }
 
+/** What "Clear website data" removes for one account: the cache only, or everything (signs it out). */
+export const CLEAR_DATA_SCOPES = ['cache', 'everything'] as const
+export type ClearDataScope = (typeof CLEAR_DATA_SCOPES)[number]
+
 export const DEFAULT_SETTINGS: AppSettings = {
   adblock: true,
   sleepAfterMinutes: 15,

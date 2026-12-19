@@ -1,4 +1,4 @@
-import type { AccountId, AppSettings, BrowserTab, TabId, WorkspaceConfig } from '@core/domain/types'
+import type { AccountId, AppSettings, BrowserTab, ClearDataScope, TabId, WorkspaceConfig } from '@core/domain/types'
 
 /** Minimal description of a tab, enough to (re)create its page. */
 export interface TabSeed {
@@ -35,6 +35,11 @@ export interface BrowserEngine {
   discardAccount(accountId: AccountId): void
   /** Deletes the account's local login data (cookies, storage, cache). Its pages are already closed. */
   deleteAccountData(accountId: AccountId): void
+  /**
+   * Clears an existing account's website data: 'cache' keeps its logins; 'everything' removes
+   * cookies, storage and cache (signing it out) and closes its popups. Its pages stay open.
+   */
+  clearAccountData(accountId: AccountId, scope: ClearDataScope): Promise<void>
   activity(accountId: AccountId): AccountActivity
 }
 

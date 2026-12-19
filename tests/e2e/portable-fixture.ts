@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import { FuseState, FuseV1Options, getCurrentFuseWire } from '@electron/fuses'
 import type { ReleaseManifest } from '@core/domain/releases'
 import { ROOT } from './fixtures'
+import { NEXT_VERSION } from './versions'
 
 /** Real portable builds; production fuses remain unchanged in every test copy. */
 export async function preparePortableFixtures() {
@@ -48,15 +49,15 @@ export async function preparePortableFixtures() {
       '--publish',
       'never',
       `--config.directories.output=${join(temp, 'candidate-builder')}`,
-      '--config.extraMetadata.version=0.2.0',
+      `--config.extraMetadata.version=${NEXT_VERSION}`,
     ],
     { cwd: ROOT, encoding: 'utf8', timeout: 120_000 },
   )
   if (build.status !== 0) throw new Error(`Candidate fixture build failed: ${build.stdout.slice(-6000)} ${build.stderr}`)
   cpSync(join(temp, 'candidate-builder', 'win-unpacked'), join(candidate, 'app'), { recursive: true })
   cpSync(join(ROOT, 'resources', 'portable'), candidate, { recursive: true })
-  writeFileSync(join(candidate, 'VERSION.txt'), '0.2.0\n')
-  const zip = join(temp, 'ZE-Browser-0.2.0-portable-win-x64.zip')
+  writeFileSync(join(candidate, 'VERSION.txt'), `${NEXT_VERSION}\n`)
+  const zip = join(temp, `ZE-Browser-${NEXT_VERSION}-portable-win-x64.zip`)
   const compressed = spawnSync(
     'powershell.exe',
     [
@@ -78,10 +79,14 @@ export async function preparePortableFixtures() {
   const manifest: ReleaseManifest = {
     format: 'ze-browser-release',
     formatVersion: 1,
-    version: '0.2.0',
+    version: NEXT_VERSION,
     platform: 'win32',
     architecture: 'x64',
-    asset: { name: 'ZE-Browser-0.2.0-portable-win-x64.zip', size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') },
+    asset: {
+      name: `ZE-Browser-${NEXT_VERSION}-portable-win-x64.zip`,
+      size: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+    },
     // The local release fixture is not published and has no real release commit.
     source: { commit: 'a'.repeat(40), dirty: false },
   }
