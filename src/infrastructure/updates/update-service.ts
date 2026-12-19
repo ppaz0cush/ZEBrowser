@@ -9,13 +9,14 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, parse, resolve } from 'node:path'
 import { z } from 'zod'
 import {
   assertPublicationReady,
@@ -357,22 +358,26 @@ export class UpdateService {
   }
 
   private canInstall(): boolean {
-    if (
-      process.platform !== 'win32' ||
-      !this.deps.isPackaged ||
-      this.deps.paths.profile !== 'portable' ||
-      resolve(process.execPath).toLowerCase() !== resolve(this.root, 'app', 'ZE Browser.exe').toLowerCase() ||
-      !existsSync(this.runner) ||
-      !existsSync(join(this.root, 'VERSION.txt')) ||
-      lstatSync(this.root).isSymbolicLink() ||
-      existsSync(join(this.root, '.ze-update-lock')) ||
-      existsSync(join(this.root, '.ze-update-journal'))
-    )
-      return false
+    if (process.platform !== 'win32' || !this.deps.isPackaged || this.deps.paths.profile !== 'portable') return false
     try {
+      const launched = resolve(process.execPath)
+      const expected = resolve(this.root, 'app', 'ZE Browser.exe')
+      // JS realpath detects links; native realpath also expands Windows 8.3 names.
+      if (
+        parse(launched).root.toLowerCase() !== parse(expected).root.toLowerCase() ||
+        realpathSync(launched).toLowerCase() !== launched.toLowerCase() ||
+        realpathSync.native(launched).toLowerCase() !== expected.toLowerCase() ||
+        !existsSync(this.runner) ||
+        !existsSync(join(this.root, 'VERSION.txt')) ||
+        lstatSync(this.root).isSymbolicLink() ||
+        existsSync(join(this.root, '.ze-update-lock')) ||
+        existsSync(join(this.root, '.ze-update-journal'))
+      )
+        return false
       accessSync(this.root, constants.W_OK)
       return true
-    } catch {
+    } catch (error) {
+      this.deps.log.warn(`Could not verify the portable installation (${error instanceof Error ? error.name : 'unknown error'})`)
       return false
     }
   }

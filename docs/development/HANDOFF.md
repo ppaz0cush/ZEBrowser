@@ -51,13 +51,17 @@ instance, graceful shutdown · security baseline · no network traffic of the ap
 
 ## Test results at this checkpoint
 
-`npm run verify:release` passed: **30 unit, 21 integration, 38 E2E (30 browser + 8 security),
+`npm run verify:release` passed: **30 unit, 23 integration, 39 E2E (31 browser + 8 security),
 14 mock-mode UI**, early data/PowerShell guards, lint/boundaries, types, artifact checks and
 unmodified portable smoke test. Native portable updates preserve both synthetic logins through
 automatic restart. No tests failed or were skipped. `npm run release:verify` independently passed.
-The first continuation CI run exposed missing Windows PowerShell modules. Update hashing and
-process ancestry now use .NET APIs; the full local release checks and artifact verification were
-repeated successfully after that correction. Confirm the latest hosted CI run after pushing.
+Hosted CI exposed missing Windows PowerShell modules and a Windows short-name mismatch between
+the executable and canonical data folder. Hashing/ancestry use .NET APIs; executable identity and
+updater process matching now recognize 8.3 aliases without accepting linked launches. Native tests
+reproduced both the disabled button and missed live-process preflight before the fixes. The full
+local release checks were repeated successfully; confirm the latest hosted CI run after pushing.
+Native file-lock tests also reproduce transient rename denial and verify bounded retries plus
+explicit persistent-lock failure, original-program preservation and journal/stage cleanup.
 
 ## Known gaps / next steps
 
@@ -76,6 +80,9 @@ repeated successfully after that correction. Confirm the latest hosted CI run af
 - Native dialogs: replace `dialog.*` via `ze.app.evaluate`; settings recovery uses `ZE_TEST_RECOVERY`.
 - Hosted runners can pass a PowerShell 7 module path to Windows PowerShell 5.1. Portable update
   hashing and WMI queries must not depend on `Get-FileHash` or `Get-CimInstance` being available.
+- Windows may launch through an 8.3 directory alias while the data folder has its long name.
+  Keep alias-aware identity and process matching, the live-app preflight regression, and rejection
+  of junction/symlink launches; do not replace these with text-only or unrestricted realpath checks.
 - OpenSpec from WSL: `OPENSPEC_TELEMETRY=0 npx -y @fission-ai/openspec@2.4.1 <command>`.
 
 ## Decisions waiting for the owner

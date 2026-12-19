@@ -95,6 +95,26 @@ export function copyPortable(base: string) {
   return { temp, root, exe: join(root, 'app', 'ZE Browser.exe'), data: join(root, 'data') }
 }
 
+export function shortPortableExecutable(exe: string): string {
+  const result = spawnSync(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-File',
+      resolve(ROOT, 'tests/fixtures/portable-process.ps1'),
+      '-Executable',
+      exe,
+      '-ShortPath',
+    ],
+    { encoding: 'utf8', timeout: 30_000 },
+  )
+  if (result.status !== 0 || !result.stdout.trim()) throw new Error(`Could not resolve the portable short path: ${result.stderr}`)
+  return result.stdout.trim()
+}
+
 export function closePortable(exe: string): number[] {
   const result = spawnSync(
     'powershell.exe',

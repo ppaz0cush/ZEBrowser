@@ -43,6 +43,9 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 Add-Type -AssemblyName System.IO.Compression
 if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
 $Root = [IO.Path]::GetFullPath($Root).TrimEnd([IO.Path]::DirectorySeparatorChar)
+if (Test-Path -LiteralPath $Root -PathType Container) {
+  $Root = (Get-Item -LiteralPath $Root).FullName.TrimEnd([IO.Path]::DirectorySeparatorChar)
+}
 $appDir = Join-Path $Root 'app'
 $previous = Join-Path $Root 'app.previous'
 $journalFile = Join-Path $Root '.ze-update-journal'
@@ -55,10 +58,19 @@ $swapped = $false
 $archive = $null
 $failure = $false
 $parent = $null
+function Program-Path([Diagnostics.Process]$process) {
+  $path = $process.Path
+  if (-not $path) { return }
+  try { (Get-Item -LiteralPath $path -ErrorAction Stop).FullName }
+  catch [Management.Automation.ItemNotFoundException] {
+    if (-not $process.HasExited) { throw }
+  }
+}
 if ($WaitPid -gt 0) {
   try {
     $process = [Diagnostics.Process]::GetProcessById($WaitPid)
-    if ($process.MainModule.FileName.Equals((Join-Path $appDir 'ZE Browser.exe'), [StringComparison]::OrdinalIgnoreCase)) { $parent = $process }
+    $path = Program-Path $process
+    if ($path -and $path.Equals((Join-Path $appDir 'ZE Browser.exe'), [StringComparison]::OrdinalIgnoreCase)) { $parent = $process }
   } catch [ArgumentException] {} catch [ComponentModel.Win32Exception] {}
 }
 
@@ -67,6 +79,31 @@ function Say([string]$message) {
   $logDir = Join-Path $Root 'data\updates'
   [IO.Directory]::CreateDirectory($logDir) | Out-Null
   [IO.File]::AppendAllText((Join-Path $logDir 'update.log'), "$message`r`n", $utf8)
+}
+
+function Move-Program-Directory([string]$source, [string]$destination) {
+  $deadline = [DateTime]::UtcNow.AddSeconds(10)
+  $delay = 100
+  $waiting = $false
+  while ($true) {
+    if (-not [IO.Directory]::Exists($source) -or [IO.Directory]::Exists($destination)) {
+      throw 'The program directories changed during replacement. Keep data and app.previous and retry recovery.'
+    }
+    if (@(Program-Processes).Count -gt 0) { throw 'ZE Browser is still running. No further program files were replaced.' }
+    try {
+      [IO.Directory]::Move($source, $destination)
+      return
+    } catch {
+      $failure = $_.Exception.GetBaseException()
+      $code = $failure.HResult -band 0xFFFF
+      $facility = ($failure.HResult -shr 16) -band 0x1FFF
+      if ($facility -ne 7 -or $code -notin @(5, 32, 33)) { throw }
+      if (-not $waiting) { Say "Waiting for Windows to release program files (error $code)."; $waiting = $true }
+      if ([DateTime]::UtcNow -ge $deadline) { throw 'The program files are still locked or not writable. Close applications using this folder, check its permissions and retry.' }
+      Start-Sleep -Milliseconds $delay
+      $delay = [Math]::Min(500, $delay * 2)
+    }
+  }
 }
 
 function Write-Result([string]$status, [string]$version, [string]$message) {
@@ -124,7 +161,7 @@ function Restore-Previous {
   Check-Directory $previous
   if (Test-Path -LiteralPath (Join-Path $previous 'ZE Browser.exe')) {
     if (Test-Path -LiteralPath $appDir) { Remove-Item -LiteralPath $appDir -Recurse -Force }
-    [IO.Directory]::Move($previous, $appDir)
+    Move-Program-Directory $previous $appDir
   } elseif (-not (Test-Path -LiteralPath (Join-Path $appDir '.ze-portable-files')) -and $record.phase -ne 'restored') {
     throw 'No previous program files are available for rollback.'
   }
@@ -157,8 +194,9 @@ function Recover-Interrupted {
 
 function Program-Processes {
   @(Get-Process -Name 'ZE Browser' -ErrorAction SilentlyContinue | Where-Object {
-    $_.Path -and ($_.Path.StartsWith("$appDir\", [StringComparison]::OrdinalIgnoreCase) -or
-                 $_.Path.StartsWith("$previous\", [StringComparison]::OrdinalIgnoreCase))
+    $path = Program-Path $_
+    $path -and ($path.StartsWith("$appDir\", [StringComparison]::OrdinalIgnoreCase) -or
+               $path.StartsWith("$previous\", [StringComparison]::OrdinalIgnoreCase))
   })
 }
 
@@ -178,7 +216,7 @@ function Other-ProgramProcesses {
       if ($family.Contains([int]$row.ParentProcessId) -and $family.Add([int]$row.ProcessId)) { $added = $true }
     }
   } while ($added)
-  @($running | Where-Object { -not $family.Contains($_.Id) })
+  @($running | Where-Object { -not $family.Contains($_.Id) -and -not $_.HasExited })
 }
 
 function Archive-Hash([string]$file) {
@@ -289,9 +327,6 @@ try {
     if (@(Program-Processes).Count -gt 0) { throw 'ZE Browser is still running. No program files were replaced.' }
     if (Test-Path -LiteralPath $stage) { throw 'The update staging directory already exists.' }
     [IO.Directory]::CreateDirectory($stage) | Out-Null
-    [IO.Compression.ZipFileExtensions]::ExtractToDirectory($archive, $stage)
-    $newRoot = Join-Path $stage 'ZE Browser'
-    $newApp = Join-Path $newRoot 'app'
     $backup = Join-Path $appDir '.ze-portable-files'
     [IO.Directory]::CreateDirectory($backup) | Out-Null
     foreach ($file in $ownedFiles) {
@@ -301,15 +336,18 @@ try {
         Copy-Item -LiteralPath $source -Destination (Join-Path $backup $file) -Force
       }
     }
+    [IO.Compression.ZipFileExtensions]::ExtractToDirectory($archive, $stage)
+    $newRoot = Join-Path $stage 'ZE Browser'
+    $newApp = Join-Path $newRoot 'app'
     if (Test-Path -LiteralPath $previous) {
       if (-not (Test-Path -LiteralPath (Join-Path $previous 'ZE Browser.exe'))) { throw 'The previous-version folder contains unknown files.' }
       Remove-Item -LiteralPath $previous -Recurse -Force
     }
     Append-Journal 'swapping' $name $version
-    [IO.Directory]::Move($appDir, $previous)
+    Move-Program-Directory $appDir $previous
     $swapped = $true
     Append-Journal 'old-moved' $name $version
-    [IO.Directory]::Move($newApp, $appDir)
+    Move-Program-Directory $newApp $appDir
     Append-Journal 'new-moved' $name $version
     foreach ($file in $ownedFiles) {
       # cmd re-reads running batch files; keep a manual Update.bat invocation immutable.

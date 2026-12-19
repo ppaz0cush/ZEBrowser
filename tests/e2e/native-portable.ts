@@ -17,14 +17,14 @@ export class NativePortable {
     readonly site: TestSite,
   ) {}
 
-  async launch(extraEnv: Record<string, string> = {}) {
+  async launch(extraEnv: Record<string, string> = {}, executable = this.exe) {
     const server = createServer()
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
     const address = server.address()
     if (!address || typeof address === 'string') throw new Error('Could not allocate a test debugger port.')
     const port = address.port
     await new Promise<void>((done) => server.close(() => done()))
-    this.process = spawn(this.exe, [`--remote-debugging-port=${port}`, '--remote-debugging-address=127.0.0.1'], {
+    this.process = spawn(executable, [`--remote-debugging-port=${port}`, '--remote-debugging-address=127.0.0.1'], {
       cwd: ROOT,
       stdio: ['ignore', 'ignore', 'pipe'],
       env: {
