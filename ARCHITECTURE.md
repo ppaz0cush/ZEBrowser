@@ -71,7 +71,7 @@ flowchart TB
 | `src/modules` | Application logic: `workspace/` (service and ports), `sleep/`, `notifications/` | `core` — no Electron, Node.js built-ins, React or adblock library |
 | `src/infrastructure` | Adapters: `browser/`, `adblock/`, `backup/`, `ipc/`, `persistence/`, `platform/` | `core`, `modules`, Electron, Node.js, libraries — not `bootstrap`, `preload`, `renderer` |
 | `src/bootstrap` | `main.ts` (composition root), `main-window.ts`, `app-protocol.ts` | The layers it wires |
-| `src/preload` | `index.ts`: exposes `window.ze` | `core` and Electron's bridge APIs |
+| `src/preload` | `index.ts`: UI `window.ze`; `notifications.ts`: closed-over notification-only API for registered remote main frames | `core` and Electron's bridge APIs |
 | `src/renderer` | React UI: `app/`, `features/`, `components/ui/`, `state/`, `platform/`, `mocks/` | `core` and UI libraries — no Electron, Node.js built-ins or other layers |
 
 [`.dependency-cruiser.cjs`](.dependency-cruiser.cjs) enforces these rules on every `npm run lint`
@@ -84,7 +84,7 @@ circular dependencies and imports from `tests` into `src`.
 |---|---|---|
 | Main | `out/main`: bootstrap, infrastructure, modules, core | Node.js and Electron; owns data, sessions, windows and pages |
 | UI renderer | `out/renderer` served on `app://ui`; preload `out/preload/index.cjs` | Sandboxed, context-isolated, no Node.js; only `window.ze` |
-| Web pages | One `WebContentsView` per tab, in the account's partition | Sandboxed, context-isolated, no Node.js, no preload |
+| Web pages | One `WebContentsView` per tab, in the account's partition | Sandboxed, context-isolated, no Node.js or `window.ze`; restricted notification preload |
 | Popup windows | Child windows of the main window, in the opener's partition | Same as web pages |
 | Chromium helpers | GPU, network and utility processes | Managed by Electron |
 
@@ -102,7 +102,6 @@ sequenceDiagram
   participant WS as WorkspaceService
   participant Engine as ViewEngine
   participant Pub as StatePublisher
-  UI->>UI: apply the selection locally (instant feedback)
   UI->>Server: window.ze.invoke('account:select', { accountId })
   Server->>Server: check sender (main window, app origin) and zod schema
   Server->>WS: selectAccount(accountId)
@@ -125,6 +124,19 @@ sequenceDiagram
 - **Persistence:** persistent changes mark the workspace dirty; it is saved 400 ms later and at
   shutdown in one transaction. Permission answers and pending deletions are written immediately.
   Details: [docs/architecture/persistence.md](docs/architecture/persistence.md).
+- **Selection:** the main process changes the native page immediately and pushes authoritative
+  account/tab selection. The UI does not optimistically select and then revert on an older push.
+- **Zoom:** Chromium's persistent per-host zoom map is the authority in each isolated account
+  session. Tests cover independent accounts, host navigation, sleeping, restart, reset and Ctrl+wheel.
+- **Notifications:** a small main-frame preload supports bounded notification creation/closure
+  only. The main derives account/origin from the registered sender, rechecks permission, labels
+  native notifications and retains routes for sleeping accounts and Windows activation. Unsupported
+  frames/workers cannot fall back to unlabelled notifications. Optional Windows shortcut setup is
+  an explicit UI command; identities are stable and separate per data root.
+- **Updates:** `UpdateService` starts no network work until `updates:check`. Stable GitHub metadata,
+  manifest size/SHA-256 and the ZIP are validated. A private job descriptor starts an independent
+  Windows worker; the app waits for its journalled readiness before graceful shutdown. Same-volume
+  program replacement and wrapper rollback leave personal data intact; `Start.bat` honours recovery.
 - **Lazy loading:** at start-up every account is restored *asleep* with its saved tabs but no
   pages. `start()` wakes only the start-up account (last used or first, per setting) and creates a
   page for its active tab only; other tabs get a page when first shown.
@@ -196,10 +208,12 @@ UI → main process on one channel (`ze:command`); every payload is validated by
 | Downloads | `download:open`, `download:showInFolder`, `download:cancel`, `download:clear` |
 | Backup | `backup:export`, `backup:chooseImport`, `backup:applyImport` |
 | Other | `adblock:update`, `app:openDataFolder` |
+| Windows notifications | `notifications:enableWindows`, `notifications:disableWindows` |
+| Manual updates | `updates:check`, `updates:install`, `updates:openRelease` |
 
 Main process → UI: `ze:state` (`AppState`: revisions, configuration when it changed, accounts'
 runtime sessions and tabs, downloads, prompts, remembered permissions, find, zoom, full screen,
-adblock status, app info), `ze:intent` (`ShortcutIntent`) and `ze:notice` (a short message).
+adblock status, app info, notification registration and update state), `ze:intent` (`ShortcutIntent`) and `ze:notice` (a short message).
 Replies have the form `{ ok: true, value }` or `{ ok: false, message }`.
 
 **Adding a command:** add its schema to `commandSchemas` (and a result type if it returns data),
@@ -223,7 +237,7 @@ The database schema and migrations, the settings keys and the `ze-browser-config
 
 ## Security model
 
-Websites are untrusted: pages are sandboxed and context-isolated, without Node.js or preload; each
+Websites are untrusted: pages are sandboxed and context-isolated, without Node.js or the privileged UI bridge; each
 account has its own persistent session; navigation is limited to web addresses; permissions are
 denied unless the user allows them per account and website; links to other applications need
 confirmation and dangerous protocols are refused. The UI runs on `app://ui` under a strict CSP and
@@ -235,10 +249,13 @@ Electron fuses and cookie encryption. Details, privacy and vulnerability reporti
 
 `npm run package` bundles everything with electron-vite, builds an unpacked Windows app with
 electron-builder (asar, fuses, no `node_modules`) and assembles the portable folder
-`release\ZE Browser\` (`app\`, `Start.bat`, `Update.bat`, `README.txt`, `VERSION.txt`) plus a ZIP.
+`release\verified\ZE Browser\` (`app\`, `Start.bat`, `Update.bat`, `README.txt`, `VERSION.txt`) plus a ZIP,
+versioned manifest and SHA256SUMS. Temporary builder output never deletes `dist` or unrelated release files.
 `Build-Portable.bat` does all of this from a clean checkout. `Update.bat` replaces `app\` from a
 newer ZIP and keeps `data\`. Builds are unsigned. See
 [decision 0011](docs/decisions/0011-portable-packaging.md).
+Current notification/update decisions: [0012](docs/decisions/0012-notifications-and-manual-updates.md).
+Publication is owner-gated: [release procedure](docs/releases/README.md).
 
 ## Testing
 
@@ -272,13 +289,10 @@ commit; CI runs them on Windows. See [docs/testing/README.md](docs/testing/READM
 
 | Topic | Today | Direction | Issue |
 |---|---|---|---|
-| Updates from inside the app | `Update.bat` with a downloaded ZIP | Manual "Check for updates" against GitHub Releases | [#61] |
 | Websites refusing embedded browsers | Default user agent | Owner decision | [#64] |
 | Blank page area under menus | Page hidden | Show a frozen picture of the page | [#65] |
 | Mock mode in the desktop bundle | Included, inactive | Load it only in the browser build | [#66] |
 | Screen sharing | Refused | Window or screen picker | [#67] |
-| Desktop notifications | Electron defaults; pop-ups only with the website's permission, the app-wide switch on and the account set to *Badge and pop-ups* | Reliable toasts, clicking opens the account | [#37] |
-| Zoom | Not remembered after a restart | Zoom per website, remembered | [#32] |
 | Clearing one account's data | Not available | Clear cache and cookies per account | [#50] |
 | Performance | Measured with 30 synthetic accounts ([docs/benchmarks](docs/benchmarks/)) | Track over time | [#45] |
 | Cosmetic ad filtering | Network requests only | Only if it can be done safely for many sessions | — |
@@ -303,6 +317,8 @@ commit; CI runs them on Windows. See [docs/testing/README.md](docs/testing/READM
 | Command server and state push | `src/infrastructure/ipc/` |
 | Start-up, shutdown, window, `app://` protocol | `src/bootstrap/` |
 | Bridge | `src/preload/index.ts` |
+| Account notification delivery | `src/infrastructure/browser/notifications.ts`, `src/preload/notifications.ts`, `src/core/ipc/notifications.ts` |
+| Update source and orchestration | `src/infrastructure/updates/`, `src/core/domain/releases.ts`, `resources/portable/tools/update.ps1` |
 | UI: shell, features, components, stores, desktop/mock switch, mock data | `src/renderer/app/`, `features/`, `components/ui/`, `state/`, `platform/`, `mocks/` |
 | Tests, test site, historical fixtures | `tests/` ([docs/testing](docs/testing/README.md)) |
 | Build and packaging | `electron.vite.config.ts`, `vite.shared.ts`, `electron-builder.yml`, `scripts/`, `resources/portable/` |

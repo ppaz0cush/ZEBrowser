@@ -22,6 +22,13 @@ versions follow the milestones in the GitHub Project. Nothing has been released 
 - Unread counts from page titles (number or dot), *Mark as read*, a "playing audio" indicator.
 - Desktop notifications from websites only with their permission, the app-wide switch on and the
   account set to *Badge and pop-ups* (*Badge only* and *Off* also stop websites that were allowed).
+- Account-labelled native notifications with click routing, including waking sleeping accounts;
+  optional Windows shortcut setup and a restricted notification-only remote preload.
+- Confirmed Chromium's existing per-account website zoom persistence, with regression coverage
+  for navigation, sleeping, restart, reset and Ctrl+wheel; no extra database store.
+- Manual stable-release checks and verified download/restart updates. Personal data is preserved,
+  program-file replacement is journalled and recoverable, and previous files are retained.
+- Release manifests, SHA-256 checksums and an owner-gated release verification/publication guide.
 - Global ad and tracker blocker with a blocked count and weekly filter-list updates.
 - Website permission questions per account and website, remembered on request and manageable in
   Settings › Website permissions.
@@ -32,7 +39,8 @@ versions follow the milestones in the GitHub Project. Nothing has been released 
   backup and restore, about (version and data folder).
 - Portable build: `Build-Portable.bat`; portable folder and ZIP with `Start.bat` and `Update.bat`
   (keeps your data and the previous version, rolls back on failure); one running instance per data folder.
-  A build stops instead of deleting personal data if ZE Browser was started inside `release\`.
+  Builds use `release\verified\` and stop on used targets, never deleting unrelated `release\`
+  or `dist\` directories. Windows ZIP entries use portable forward-slash paths.
 - Settings database with automatic, safe upgrades: a copy is saved before upgrading, and data
   written by a newer version is never changed.
 - Automatic, verified copies of the settings (newest five). If the settings file is damaged or
@@ -45,6 +53,8 @@ versions follow the milestones in the GitHub Project. Nothing has been released 
 - GitHub Project with backlog, milestones and views; automated checks on Windows (GitHub Actions).
 
 ### Changed
+- Account/tab selection now follows authoritative main-process state; older throttled pushes no
+  longer bounce selection and unexpectedly close the find bar.
 - The approved v0.1 prototype interface is now the desktop app's interface. With sample data it
   remains available in a normal browser ("mock mode", `npm run dev:ui`) for UI review.
 - The configuration is stored in a SQLite database (`data\application.db`) instead of the

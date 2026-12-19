@@ -37,3 +37,22 @@ The system SHALL NOT contact any server by itself except to download ad-block fi
 #### Scenario: Recorded session
 - **WHEN** a whole session is recorded with Chromium's network log in test mode (local filter lists), including typing misspelled words and opening Settings
 - **THEN** no server other than the local test site was contacted
+
+### Requirement: Restricted website notification bridge
+The system SHALL accept only bounded notification messages from registered account main frames.
+Account and origin SHALL be derived from trusted Electron sender
+information, never supplied by website payloads. Remote content SHALL retain sandboxing and
+context isolation and SHALL NOT gain access to application commands, files or arbitrary IPC.
+
+#### Scenario: Spoofed account
+- **WHEN** a website sends a notification message claiming another account or an arbitrary path
+- **THEN** the message is refused and cannot affect that account or the filesystem
+
+### Requirement: Trusted update source and safe replacement
+The system SHALL accept update metadata and files only from the configured official repository,
+validate version/platform/architecture and integrity, and reject unsafe archives before extraction
+or program replacement. Websites SHALL NOT supply update paths, executables, arguments or sources.
+
+#### Scenario: Untrusted archive
+- **WHEN** an update archive contains traversal, links, unexpected roots or personal data
+- **THEN** the update is refused without changing the installed application

@@ -22,7 +22,7 @@ with known gaps or without automated evidence; *Open* — not handled yet.
 | Unread counts only exist for sites that show them in the title | Counts are read from titles starting with "(3)" or "[3]"; websites that use only icon badges, or nothing, show no count. | Partly | unit tests; [#37] |
 | Website icons could leak between accounts | Icons are fetched through the account's own session (http/https only, at most 64 KB, 8-second timeout) and handed to the UI as `data:` URLs, which its content policy allows. | Handled | `favicons.ts`; [#18] |
 | Permission questions from background accounts | Shown when that account is active; questions of pages that close or sleep are answered "deny" automatically. | Handled | `permissions.ts`, `PromptBar.tsx` |
-| Desktop notifications of an unregistered portable app | Electron defaults: toasts may not appear, and clicking one does not switch account. | Open | [#37] |
+| Desktop notifications of an unregistered portable app | Optional Windows shortcut setup in Settings; account-labelled notifications route clicks to the account/tab, including wake. Windows settings can still suppress banners. | Handled with OS limits | native E2E, hardened portable test; [#37] |
 | A website was allowed to notify, then the account is set to *Badge only* / *Off* or the app-wide switch is turned off | The permission check denies notifications from then on (the website sees `denied`); it is not asked again while pop-ups are off. | Handled | e2e; [#37] |
 | HTML full-screen video | The page fills the window and returns to normal on exit. | Handled | e2e `workspace-ui.spec.ts`; [#39] |
 | Screen-sharing requests | Refused (no picker yet). | Open | [#67] |
@@ -62,7 +62,10 @@ with known gaps or without automated evidence; *Open* — not handled yet.
 | Many accounts at start-up | Only the start-up account loads; restored tabs load when first shown. | Handled | unit and e2e; [#41] |
 | Saved window position on a monitor that is gone | If the saved bounds are not sufficiently visible on any connected screen, the window opens centred at a default size. | Handled (no automated test) | `main-window.ts`; [#21] |
 | The window grows a little on every restart at fractional display scaling (e.g. 110 %) | Windows rounds window sizes, so restoring the saved size naively made the window creep by a few pixels per restart. The size is now requested with the small adjustment that lands closest to the saved size. | Handled | e2e `workspace-ui.spec.ts` (two restarts); [#21] |
-| Update while ZE Browser is running | `Update.bat` refuses; if the update fails, the previous version is restored. | Handled (no automated test) | `resources/portable/tools/update.ps1` |
+| Update while ZE Browser is running | Manual ZIP update refuses running processes; in-app update waits for a validated independent worker and graceful close. Program-only replacement has lock/journal and recoverable rollback. | Handled | native integration, real portable E2E; [#61] |
+| Windows detached PowerShell exits without executing | A non-detached bootstrap uses Windows Start-Process to create the independent worker; the app waits for the worker's prepared journal before quitting. | Handled | real portable E2E |
+| Brackets and non-ASCII portable paths break shell restart | Literal ProcessStartInfo paths restart the updated GUI executable without wildcard/provider resolution. | Handled | real portable E2E |
+| A wrapper file remains locked during rollback | Previous app files are restored; metadata restoration and the journal resume after the lock is released. Personal data is untouched. | Handled | native integration |
 | Data folder moved to another PC or Windows user | Accounts and settings are kept; login cookies encrypted for the original Windows user cannot be read, so most websites ask to sign in again. | Handled (by design) | [decision 0005](../decisions/0005-portable-data-layout.md) |
 | Going back to an older version after an upgrade | The older version refuses the newer data instead of damaging it. | Handled | integration (newer database) |
 
@@ -76,7 +79,7 @@ with known gaps or without automated evidence; *Open* — not handled yet.
 | Caption buttons in a frameless window | Windows draws them in the 36 px tab-strip row (`titleBarOverlay`); the UI reserves their width with `env(titlebar-area-width)`; their colours follow the theme. | Handled | [#23] |
 | Windows display scaling (125 %, 150 %) | The UI was reviewed at these scalings in mock mode; page bounds are device-independent pixels, which match the UI's CSS pixels because the UI is never zoomed. Not automatically tested in the desktop app at non-100 % scaling. | Partly | `tests/ui/viewports.ts` |
 | Accounts of the same website look alike | Name always visible; avatar initials unique within a group; account colour; website badge; a short distinguishing suffix stays visible when a name is truncated. | Handled | [#14], [#15] |
-| Zoom after a restart | Zoom works while the app runs but is not remembered after a restart yet. | Open | [#32] |
+| Zoom after a restart | Chromium remembers each account's website zoom independently; no competing app store or schema migration. Profile zoom is not in configuration-only backups. | Handled | native E2E; [#32] |
 | Download names that exist or contain unsafe characters | Unique names (`report (1).pdf`), invalid characters replaced, folder parts removed. | Handled | unit and e2e; [#34] |
 
 ## Testing
