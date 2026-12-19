@@ -35,7 +35,8 @@ reduced (#68), MIT licence and generated third-party notices (#3), long-term eng
 
 - New owner requests arrive as GitHub Issues (often only a title): triage them (AGENTS.md § 5).
 - Next version: set `package.json` to `1.1.0-dev` on `develop` when the first change lands, add
-  entries under `[Unreleased]` in CHANGELOG, and release with docs/releases/README.md.
+  entries under `[Unreleased]` in CHANGELOG, and release with docs/releases/README.md (push a
+  `vX.Y.Z` tag on `main`; the Release workflow builds, verifies and drafts the release).
 - Keep `docs/security/dependencies.md` current when dependencies change; repeat a security review
   after larger changes to IPC, permissions, windows or updates.
 

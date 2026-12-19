@@ -213,8 +213,9 @@ feature. A test that has not been run has not passed.
 - Packaging generates `release/verified/`; never delete the entire `release` or `dist` roots.
   A used target's data or unknown files must stop replacement. Keep real user profiles separate
   from the disposable portable fixtures.
-- Follow [docs/releases/README.md](docs/releases/README.md); publish/tag only approved source from
-  `main`. Preparing release tooling does not approve a merge or publication.
+- Follow [docs/releases/README.md](docs/releases/README.md): releases are built by the Release
+  workflow when a `vX.Y.Z` tag is pushed on an approved `main` commit; publish the resulting draft
+  only when the release is approved. Preparing release tooling does not approve a merge or publication.
 
 ## 13. Long-term engineering principles
 
