@@ -86,8 +86,9 @@ branding are copied, and the project does not depend on them.
 
 ## Status
 
-- **v1.0.0 — Stable personal release** (2026-12-19): all milestones v0.1–v1.0 complete; download
-  from [GitHub Releases](https://github.com/ppaz0cush/ZEBrowser/releases). The owner's overview and
+- **v1.0.1 — Stable personal release** (2026-12-19): all milestones v0.1–v1.0 complete; download
+  from [GitHub Releases](https://github.com/ppaz0cush/ZEBrowser/releases). 1.0.1 fixes the in-app
+  update download of 1.0.0 (update 1.0.0 once with `Update.bat`). The owner's overview and
   user guide: the wiki page [ZE Browser](https://github.com/ppaz0cush/ZEBrowser/wiki/ZE-Browser).
 - New ideas and bugs: GitHub Issues → [GitHub Project](https://github.com/users/ppaz0cush/projects/2);
   engineering state: [docs/development/HANDOFF.md](docs/development/HANDOFF.md).

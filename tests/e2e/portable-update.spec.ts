@@ -124,16 +124,21 @@ test('a real portable update downloads, verifies, replaces only programs and res
   }
 })
 
-test('a corrupted portable download is refused before replacing programs or closing the application', async ({ site }) => {
+test('a stalled or corrupted portable download is refused before replacing programs or closing the application', async ({ site }) => {
   const portable = copyPortable(fixtures.base)
-  const server = await startReleaseServer(fixtures.manifest, fixtures.zip, 'bad-download')
+  const server = await startReleaseServer(fixtures.manifest, fixtures.zip, 'stalled-download')
   const ze = new NativePortable(portable.exe, portable.data, site)
   try {
-    await ze.launch({ ZE_UPDATE_TEST_SERVER: server.origin })
+    await ze.launch({ ZE_UPDATE_TEST_SERVER: server.origin, ZE_UPDATE_TEST_IDLE_MS: '2000' })
     await ze.addAccount('Account A', '/account?acct=A')
     await ze.ui.keyboard.press('Control+,')
     await ze.ui.getByTestId('settings-page').getByRole('button', { name: 'About', exact: true }).click()
     await ze.ui.getByRole('button', { name: 'Check for updates' }).click()
+    await ze.ui.getByRole('button', { name: 'Download and restart' }).click()
+    await expect(ze.ui.getByTestId('settings-page')).toContainText('no data arrived for 2 seconds')
+    // A download that takes longer than the inactivity limit but keeps receiving data is not stopped.
+    server.setScenario('bad-download')
+    await ze.ui.getByRole('button', { name: 'Try again' }).click()
     await ze.ui.getByRole('button', { name: 'Download and restart' }).click()
     await expect(ze.ui.getByTestId('settings-page')).toContainText('checksum or size is incorrect')
     expect(ze.process.exitCode).toBeNull()

@@ -133,8 +133,11 @@ sequenceDiagram
   native notifications and retains routes for sleeping accounts and Windows activation. Unsupported
   frames/workers cannot fall back to unlabelled notifications. Optional Windows shortcut setup is
   an explicit UI command; identities are stable and separate per data root.
-- **Updates:** `UpdateService` starts no network work until `updates:check`; a GET whose connection
-  fails before any response is retried once (`GitHubUpdateSource`). Stable GitHub metadata,
+- **Updates:** `UpdateService` starts no network work until `updates:check`. `GitHubUpdateSource`
+  sends GETs through a dedicated in-memory session (`ze-updates`: no cookies, cache or account data)
+  that follows GitHub's redirect to its download CDN; the session's request filter admits only
+  `isTrustedUpdateUrl` addresses (core/domain/releases) on every hop. A GET whose connection fails
+  before any response is retried once; a download stops only after 60 s without data. Stable GitHub metadata,
   manifest size/SHA-256 and the ZIP are validated. A private job descriptor starts an independent
   Windows worker; the app waits for its journalled readiness before graceful shutdown. Same-volume
   program replacement and wrapper rollback leave personal data intact; `Start.bat` honours recovery.

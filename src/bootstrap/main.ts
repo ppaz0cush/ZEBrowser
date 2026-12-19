@@ -284,6 +284,7 @@ async function run(paths: DataPaths, db: AppDatabase, log: Logger): Promise<void
     isPackaged: app.isPackaged,
     paths,
     source: new GitHubUpdateSource(TEST_MODE ? process.env.ZE_UPDATE_TEST_SERVER : undefined),
+    downloadIdleMs: TEST_MODE && Number(process.env.ZE_UPDATE_TEST_IDLE_MS) > 0 ? Number(process.env.ZE_UPDATE_TEST_IDLE_MS) : undefined,
     log,
     onChange: changed,
     isBusy: () =>

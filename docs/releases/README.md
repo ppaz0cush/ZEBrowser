@@ -75,8 +75,11 @@ updates only from this repository over HTTPS and checks the release metadata bef
 ## After publication
 
 1. Verify the public release API exposes the new stable release and its assets
-   (`gh api repos/ppaz0cush/ZEBrowser/releases/latest`). Exercise **Check for updates** from the
-   preceding portable version.
+   (`gh api repos/ppaz0cush/ZEBrowser/releases/latest`), then run `npm run release:check-live`
+   on Windows: it builds this source as version 0.0.1 and lets it find, download (through GitHub's
+   real CDN redirect), verify and install the published release. The fixture server of the normal
+   tests cannot prove GitHub's behaviour — v1.0.0 passed every local test but could not download
+   from GitHub (fixed in 1.0.1). If the check fails, fix it and publish a new patch version.
 2. Update GitHub Project **Released Version** and Status = **Released** only for accepted
    functionality actually included in this published build; close those issues with a link to the
    release. A merged PR or closed issue is not proof of release.

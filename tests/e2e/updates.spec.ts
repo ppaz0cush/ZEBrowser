@@ -81,3 +81,23 @@ test('a connection that fails before any response is retried once, still only af
     await server.close()
   }
 })
+
+test('every redirect hop must stay on a trusted release address', async ({ ze }) => {
+  const server = await startReleaseServer(manifest, zip, 'untrusted-redirect')
+  try {
+    await ze.close()
+    await ze.launch({ ZE_UPDATE_TEST_SERVER: server.origin })
+    await ze.ui.keyboard.press('Control+,')
+    await ze.ui.getByTestId('settings-page').getByRole('button', { name: 'About', exact: true }).click()
+    await ze.ui.getByRole('button', { name: 'Check for updates' }).click()
+    await expect(ze.ui.getByTestId('settings-page')).toContainText('untrusted source')
+    // The redirect target was refused before any request reached it.
+    expect(server.calls.some((call) => call.path.startsWith('/cdn/'))).toBe(false)
+    server.setScenario('available')
+    await ze.ui.getByRole('button', { name: 'Try again' }).click()
+    await expect(ze.ui.getByTestId('settings-page')).toContainText(`Version ${NEXT_VERSION} is available`)
+    expect(server.calls.some((call) => call.path.startsWith('/cdn/'))).toBe(true)
+  } finally {
+    await server.close()
+  }
+})
